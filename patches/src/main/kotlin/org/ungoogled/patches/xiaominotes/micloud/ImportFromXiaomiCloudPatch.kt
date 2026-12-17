@@ -381,7 +381,7 @@ private val cloudSyncOnOpenPatch = bytecodePatch(
 val importFromXiaomiCloudPatch = bytecodePatch(
     name = "Import from Xiaomi Cloud",
     description = "Copies your notes from Xiaomi Cloud (i.mi.com) into the app.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_XIAOMI_NOTES)
     dependsOn(cloudImportResourcesPatch, cloudImportBridgePatch, cloudSyncOnOpenPatch)

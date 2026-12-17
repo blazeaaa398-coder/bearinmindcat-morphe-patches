@@ -240,7 +240,7 @@ private val settingsPatch = bytecodePatch(
 val enableNonMagicOsPatch = bytecodePatch(
     name = "Enable non-MagicOS ROM support",
     description = "Runs Honor Weather on non-Honor phones with forecasts from Open-Meteo.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_HONOR_WEATHER)
     dependsOn(magicResourcesPatch, magicCodePatch, actionBarPatch, settingsPatch, openMeteoPatch, honorSdksPatch)

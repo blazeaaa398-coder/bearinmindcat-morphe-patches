@@ -52,7 +52,7 @@ private fun Document.elements(tag: String): List<Element> =
 val changePackageNamePatch = bytecodePatch(
     name = "Change package name",
     description = "Installs alongside stock AllTrails under its own package name.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_ALLTRAILS)
 

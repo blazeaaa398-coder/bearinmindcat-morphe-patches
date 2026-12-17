@@ -37,7 +37,7 @@ private val renamed = mutableMapOf<String, String>()
 val changePackageNamePatch = bytecodePatch(
     name = "Change package name",
     description = "Installs next to the system Samsung Keyboard under its own package name.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_SAMSUNG_KEYBOARD)
 

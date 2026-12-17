@@ -118,6 +118,7 @@ private fun String.javaName() = removePrefix("L").removeSuffix(";").replace('/',
 @Suppress("unused")
 val wazeAnyMediaAppPatch = bytecodePatch(
     name = "Any media app",
+    default = false,
     description = "Lets Waze's audio player use any music app that works with Android Auto, and Spotify.",
 ) {
     compatibleWith(COMPATIBILITY_WAZE)

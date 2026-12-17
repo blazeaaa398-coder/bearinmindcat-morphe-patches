@@ -96,6 +96,7 @@ internal val wazeMusicAppsPatch = bytecodePatch(
 @Suppress("unused")
 val wazePatchedYouTubeMusicPatch = bytecodePatch(
     name = "Patched YouTube Music",
+    default = false,
     description = "Lets Waze's audio player use YouTube Music patched with Morphe or ReVanced.",
 ) {
     compatibleWith(COMPATIBILITY_WAZE)

@@ -11,7 +11,7 @@ val flockCamerasPatch = bytecodePatch(
         "DeFlock's volunteers map -- and chimes and shows a note when one is coming up ahead. Off until turned on " +
         "in Waze & external data source, a row on the account sheet, because it downloads the ones near you from an " +
         "OpenStreetMap server, over the same area as the speed cameras.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
     // Downloads, location, alerts and pins are the speed cameras' (SpeedCameras), as a second layer.

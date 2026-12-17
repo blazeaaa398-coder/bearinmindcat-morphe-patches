@@ -64,7 +64,7 @@ private fun Document.elements(tag: String): List<Element> =
 val changePackageNamePatch = resourcePatch(
     name = "Change package name",
     description = "Installs alongside stock Google Maps under its own package name. On by default, because stock Maps comes built into most phones and cannot be replaced by a patched copy.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
     // The one place Maps looks itself up by package name and breaks under a new one: Location sharing.

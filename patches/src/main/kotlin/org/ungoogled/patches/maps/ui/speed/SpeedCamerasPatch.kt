@@ -15,7 +15,7 @@ val speedCamerasPatch = bytecodePatch(
         "cameras on the map, from OpenStreetMap. Off until turned on in Waze & external data source, a row on the account " +
         "sheet, because it downloads the cameras near you from an OpenStreetMap server -- an area you choose there, " +
         "about 25 to 175 km across.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
     // The settings are read at every Activity (Shapes.wrap) and guidance start and end come from the

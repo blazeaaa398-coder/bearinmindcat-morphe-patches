@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "2.10.4",
+  "version": "2.10.5",
   "patches": [
     {
       "name": "120 refresh rate",
@@ -563,7 +563,7 @@
     {
       "name": "Always use GIPHY",
       "description": "Shows GIPHY GIFs in every language.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [],
       "compatiblePackages": [
@@ -639,7 +639,7 @@
     {
       "name": "Any media app",
       "description": "Navigation's Default media app (Settings > Navigation) offers every music and podcast app that works with Android Auto, such as Poweramp, also where Google switches media controls off. Spotify connects like the other apps; YouTube Music only connects to Google's own Maps.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -669,7 +669,7 @@
     {
       "name": "Any media app",
       "description": "Lets Waze's audio player use any music app that works with Android Auto, and Spotify.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -799,7 +799,7 @@
     {
       "name": "Avoid Flock cameras",
       "description": "Steers driving directions around Flock cameras: when Google's route passes one, a camera-free way is worked out with BRouter, an OpenStreetMap router, and Maps asks Google again for a route through it, so Google still times and navigates the trip, and keeps it through reroutes. A detour longer than half again the distance is dropped. Off until turned on in Waze & external data source, with Flock cameras; your route's start and end go to brouter.de. Trips with stops are left as they are.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -1424,7 +1424,7 @@
     {
       "name": "Bypass Play Services checks",
       "description": "Makes Maps' bundled Play services signature and availability checks always pass, so it runs re-signed and with Play services disabled or absent, and lets it load tiles, search and routing by sending Google's own package and certificate in the identity headers the Maps backend checks. Where Play services or Android Auto rejects the re-signed app, Maps degrades instead of crashing. Also skips Google's \"isn't Play Protect certified\" page, and with no Play services at all uses Android's own Cronet so the map still loads.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -1716,7 +1716,7 @@
     {
       "name": "Change package name",
       "description": "Installs alongside stock AllTrails under its own package name.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "ResourcePatch"
@@ -1755,7 +1755,7 @@
     {
       "name": "Change package name",
       "description": "Installs next to the phone's own Contacts app under its own package name.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "ResourcePatch"
@@ -1794,7 +1794,7 @@
     {
       "name": "Change package name",
       "description": "Installs alongside stock Google Maps under its own package name. On by default, because stock Maps comes built into most phones and cannot be replaced by a patched copy.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch"
@@ -2360,7 +2360,7 @@
     {
       "name": "Change package name",
       "description": "Installs next to the system Samsung Keyboard under its own package name.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -4575,7 +4575,7 @@
     {
       "name": "Enable non-MagicOS ROM support",
       "description": "Runs Honor Weather on non-Honor phones with forecasts from Open-Meteo.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "ResourcePatch",
@@ -6409,7 +6409,7 @@
     {
       "name": "Flock cameras",
       "description": "Puts Flock and other license plate reader cameras on the map, from OpenStreetMap -- the cameras DeFlock's volunteers map -- and chimes and shows a note when one is coming up ahead. Off until turned on in Waze & external data source, a row on the account sheet, because it downloads the ones near you from an OpenStreetMap server, over the same area as the speed cameras.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch"
@@ -6438,7 +6438,7 @@
     {
       "name": "Flock cameras",
       "description": "Chime when a Flock camera is ahead, from OpenStreetMap. No map pins or routing. Off until switched on.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch"
@@ -6495,7 +6495,7 @@
     {
       "name": "Follow playing media",
       "description": "Navigation's media controls show what any app is playing (needs notification access).",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -7819,7 +7819,7 @@
     {
       "name": "Import from Xiaomi Cloud",
       "description": "Copies your notes from Xiaomi Cloud (i.mi.com) into the app.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "ResourcePatch",
@@ -9026,7 +9026,7 @@
     {
       "name": "Patched YouTube Music",
       "description": "Lets Waze's audio player use YouTube Music patched with Morphe or ReVanced.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -9118,7 +9118,7 @@
     {
       "name": "Proxy",
       "description": "Adds a Proxy screen to Customization that sends Maps' own traffic, map data included, through an HTTP proxy -- for example Orbot's (127.0.0.1:8118) to use Tor. Map data never falls back to a direct connection: if the proxy stops, Maps stops loading. Needs a recent Play services network engine (Cronet); Maps warns when it cannot take the proxy.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -10512,7 +10512,7 @@
     {
       "name": "Share alerts with Maps",
       "description": "Shows Waze alerts in Ungoogled Maps on this phone, which can start Waze for them. Waze must be signed in.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -10675,7 +10675,7 @@
     {
       "name": "Speed camera alerts",
       "description": "Chime when a speed camera is ahead, from OpenStreetMap, in any country. No map pins or routing. Off until switched on.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch"
@@ -10803,7 +10803,7 @@
     {
       "name": "Speed cameras",
       "description": "Chimes and shows a note when a speed or red light camera is coming up ahead, and puts the cameras on the map, from OpenStreetMap. Off until turned on in Waze & external data source, a row on the account sheet, because it downloads the cameras near you from an OpenStreetMap server -- an area you choose there, about 25 to 175 km across.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",
@@ -11380,7 +11380,7 @@
     {
       "name": "Waze alerts",
       "description": "Shows the alerts a Waze on the same phone is tracking -- police to begin with, and any of crashes, hazards, traffic jams, closures and speed cameras -- as pins on the map, with a chime and a note as one comes up ahead. Off until turned on in Waze & external data source. Waze has to be patched with Share alerts with Maps, signed in and open; in the background is enough.",
-      "default": true,
+      "default": false,
       "category": null,
       "dependencies": [
         "BytecodePatch",

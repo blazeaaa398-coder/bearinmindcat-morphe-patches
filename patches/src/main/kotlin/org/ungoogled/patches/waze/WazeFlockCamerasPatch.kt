@@ -10,6 +10,7 @@ private const val FLOCK = "Lorg/ungoogled/waze/Flock;"
 @Suppress("unused")
 val wazeFlockCamerasPatch = bytecodePatch(
     name = "Flock cameras",
+    default = false,
     description = "Chime when a Flock camera is ahead, from OpenStreetMap. No map pins or routing. Off until switched on.",
 ) {
     compatibleWith(COMPATIBILITY_WAZE)

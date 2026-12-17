@@ -123,7 +123,7 @@ private val DECLARATIONS = setOf("permission", "permission-group", "permission-t
 val changePackageNamePatch = bytecodePatch(
     name = "Change package name",
     description = "Installs next to the phone's own Contacts app under its own package name.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_CONTACTS)
 

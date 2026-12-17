@@ -67,7 +67,7 @@ private val mediaListenerManifestPatch = resourcePatch(description = "Declares t
 val followPlayingMediaPatch = bytecodePatch(
     name = "Follow playing media",
     description = "Navigation's media controls show what any app is playing (needs notification access).",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
     dependsOn(sharedExtensionPatch, mediaListenerManifestPatch)

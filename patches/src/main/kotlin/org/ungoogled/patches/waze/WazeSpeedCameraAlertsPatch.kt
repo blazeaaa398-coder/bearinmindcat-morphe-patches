@@ -16,6 +16,7 @@ private const val SPEED_CAMERAS = "Lorg/ungoogled/waze/SpeedCameras;"
 @Suppress("unused")
 val wazeSpeedCameraAlertsPatch = bytecodePatch(
     name = "Speed camera alerts",
+    default = false,
     description = "Chime when a speed camera is ahead, from OpenStreetMap, in any country. No map pins or routing. Off until switched on.",
 ) {
     compatibleWith(COMPATIBILITY_WAZE)

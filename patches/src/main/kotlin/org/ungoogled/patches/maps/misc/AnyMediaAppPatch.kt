@@ -63,7 +63,7 @@ val anyMediaAppPatch = bytecodePatch(
     description = "Navigation's Default media app (Settings > Navigation) offers every music and podcast app " +
         "that works with Android Auto, such as Poweramp, also where Google switches media controls off. " +
         "Spotify connects like the other apps; YouTube Music only connects to Google's own Maps.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
     dependsOn(sharedExtensionPatch, mediaAppsVisiblePatch)

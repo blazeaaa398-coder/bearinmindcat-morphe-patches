@@ -56,6 +56,7 @@ private fun BytecodePatchContext.mutable(method: Method): MutableMethod =
 @Suppress("unused")
 val alwaysUseGiphyPatch = bytecodePatch(
     name = "Always use GIPHY",
+    default = false,
     description = "Shows GIPHY GIFs in every language.",
 ) {
     compatibleWith(COMPATIBILITY_SAMSUNG_KEYBOARD)

@@ -86,6 +86,7 @@ private val wazeWakeFilterPatch = resourcePatch(description = "Lets Maps find th
 @Suppress("unused")
 val wazeShareAlertsPatch = bytecodePatch(
     name = "Share alerts with Maps",
+    default = false,
     description = "Shows Waze alerts in Ungoogled Maps on this phone, which can start Waze for them. Waze must be signed in.",
 ) {
     compatibleWith(COMPATIBILITY_WAZE)

@@ -19,7 +19,7 @@ val bypassPlayServicesChecksPatch = bytecodePatch(
         "checks. Where Play services or Android Auto rejects the re-signed app, Maps degrades instead of " +
         "crashing. Also skips Google's \"isn't Play Protect certified\" page, and with no Play services at " +
         "all uses Android's own Cronet so the map still loads.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
     // Restore map data used to be a patch of its own; a re-signed Maps needs both.

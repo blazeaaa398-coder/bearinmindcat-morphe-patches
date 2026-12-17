@@ -427,7 +427,7 @@ val flockAvoidPatch = bytecodePatch(
         "it, so Google still times and navigates the trip, and keeps it through reroutes. A detour longer than " +
         "half again the distance is dropped. Off until turned on in Waze & external data source, with Flock " +
         "cameras; your route's start and end go to brouter.de. Trips with stops are left as they are.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
     dependsOn(flockCamerasPatch, steerHookPatch)

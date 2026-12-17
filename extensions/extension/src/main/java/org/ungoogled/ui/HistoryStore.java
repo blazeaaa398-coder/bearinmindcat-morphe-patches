@@ -114,7 +114,7 @@ final class HistoryStore {
     }
 
     static boolean enabled(Context c) {
-        return c.getSharedPreferences("ungoogled_ui", Context.MODE_PRIVATE).getBoolean(KEY_ON, true);
+        return c.getSharedPreferences("ungoogled_ui", Context.MODE_PRIVATE).getBoolean(KEY_ON, false);
     }
 
     static void setEnabled(Context c, boolean on) {

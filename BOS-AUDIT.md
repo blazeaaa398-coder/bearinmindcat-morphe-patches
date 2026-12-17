@@ -13,3 +13,11 @@ Verified in code on 2026-12-17:
   without root/removing stock. Contacts can install beside stock via package rename.
 - Maps telemetry removal does not stop Google Maps itself sending location,
   searches and routes to Google, especially while signed in.
+- Privacy defaults (v2.10.5, 2026-12-17): Proxy, OpenStreetMap/BRouter data
+  (speed/Flock cameras, Avoid Flock), Waze<->Maps alert sharing, any-media-app
+  and follow-playing-media access, patched YouTube Music in Waze, GIPHY,
+  Xiaomi Cloud import, Honor Weather Open-Meteo forecasts, Play Services
+  signature-check bypass and clone (Change package name) patches are opt-in
+  (default off). microG support was already opt-in. Local recent-places
+  history recording now also starts off. No features removed. Telemetry/ads
+  removal and permission removal stay on.
