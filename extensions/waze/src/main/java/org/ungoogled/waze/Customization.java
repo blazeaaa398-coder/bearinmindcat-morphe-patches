@@ -348,8 +348,8 @@ public final class Customization {
         return c == null ? null : c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** Features that go online or draw over Waze: off until switched on. */
-    private static final Set<String> STARTS_OFF = new java.util.HashSet<>(java.util.Arrays.asList("zoneBar", "flockCameras", "speedCameras"));
+    /** Features that go online, draw over Waze or share data with another app: off until switched on. */
+    private static final Set<String> STARTS_OFF = new java.util.HashSet<>(java.util.Arrays.asList("zoneBar", "flockCameras", "speedCameras", "shareAlerts"));
 
     /** Whether [feature] is switched on; every patched feature starts on, but those in STARTS_OFF. */
     public static boolean on(String feature) {

@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "2.10.5",
+  "version": "2.10.6",
   "patches": [
     {
       "name": "120 refresh rate",
@@ -487,7 +487,7 @@
     {
       "name": "Always incognito",
       "description": "Never learns from what you type.",
-      "default": false,
+      "default": true,
       "category": null,
       "dependencies": [],
       "compatiblePackages": [
@@ -6863,7 +6863,7 @@
     {
       "name": "Hide Galaxy AI",
       "description": "Removes Galaxy AI from the toolbar, stickers and settings.",
-      "default": false,
+      "default": true,
       "category": "SBoard",
       "dependencies": [],
       "compatiblePackages": [
@@ -6939,7 +6939,7 @@
     {
       "name": "Hide Samsung Pass",
       "description": "Removes the Samsung Pass button from the toolbar.",
-      "default": false,
+      "default": true,
       "category": "SBoard",
       "dependencies": [],
       "compatiblePackages": [
@@ -7015,7 +7015,7 @@
     {
       "name": "Hide Translate",
       "description": "Removes the Translate button from the toolbar.",
-      "default": false,
+      "default": true,
       "category": "SBoard",
       "dependencies": [],
       "compatiblePackages": [
@@ -8543,7 +8543,7 @@
     {
       "name": "No AI reporting",
       "description": "Turns off Gemini voice reporting.",
-      "default": false,
+      "default": true,
       "category": null,
       "dependencies": [
         "BytecodePatch"
@@ -8676,7 +8676,7 @@
     {
       "name": "No Google Assistant",
       "description": "Removes Google Assistant from Waze.",
-      "default": false,
+      "default": true,
       "category": null,
       "dependencies": [
         "BytecodePatch"
@@ -8760,7 +8760,7 @@
     {
       "name": "No contacts access",
       "description": "Removes the contacts permission (names in suggestions).",
-      "default": false,
+      "default": true,
       "category": "SBoard",
       "dependencies": [],
       "compatiblePackages": [
@@ -9289,7 +9289,7 @@
     {
       "name": "Remove Google services",
       "description": "Turns off Google Maps and Play services location; maps and places are hidden.",
-      "default": false,
+      "default": true,
       "category": null,
       "dependencies": [],
       "compatiblePackages": [

@@ -69,7 +69,7 @@ val wazeHideAdsPatch = bytecodePatch(
 val wazeNoGoogleAssistantPatch = bytecodePatch(
     name = "No Google Assistant",
     description = "Removes Google Assistant from Waze.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_WAZE)
     dependsOn(wazeConfigOverridesPatch)
@@ -83,7 +83,7 @@ val wazeNoGoogleAssistantPatch = bytecodePatch(
 val wazeNoAiReportingPatch = bytecodePatch(
     name = "No AI reporting",
     description = "Turns off Gemini voice reporting.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_WAZE)
     dependsOn(wazeConfigOverridesPatch)

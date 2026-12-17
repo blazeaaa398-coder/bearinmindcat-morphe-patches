@@ -147,7 +147,7 @@ private fun Method.calls() = implementation?.instructions?.mapNotNull {
 val alwaysIncognitoPatch = bytecodePatch(
     name = "Always incognito",
     description = "Never learns from what you type.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_SAMSUNG_KEYBOARD)
 

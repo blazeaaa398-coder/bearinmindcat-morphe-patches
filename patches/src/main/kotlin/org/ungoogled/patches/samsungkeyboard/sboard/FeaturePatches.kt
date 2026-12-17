@@ -225,7 +225,7 @@ val pureBlackThemePatch = resourcePatch(
 val noContactsAccessPatch = resourcePatch(
     name = "No contacts access",
     description = "Removes the contacts permission (names in suggestions).",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_SAMSUNG_KEYBOARD)
     category(SBOARD)

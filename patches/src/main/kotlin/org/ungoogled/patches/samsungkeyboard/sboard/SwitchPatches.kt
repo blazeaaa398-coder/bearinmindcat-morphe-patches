@@ -21,7 +21,7 @@ private val GALAXY_AI_ROWS = arrayOf(
 val hideGalaxyAiPatch = bytecodePatch(
     name = "Hide Galaxy AI",
     description = "Removes Galaxy AI from the toolbar, stickers and settings.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_SAMSUNG_KEYBOARD)
     category(SBOARD)
@@ -95,7 +95,7 @@ val hideThirdPartyStickersPatch = bytecodePatch(
 val hideTranslatePatch = bytecodePatch(
     name = "Hide Translate",
     description = "Removes the Translate button from the toolbar.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_SAMSUNG_KEYBOARD)
     category(SBOARD)
@@ -113,7 +113,7 @@ private const val SAMSUNG_PASS = "com.samsung.android.authfw.samsungpass"
 val hideSamsungPassPatch = bytecodePatch(
     name = "Hide Samsung Pass",
     description = "Removes the Samsung Pass button from the toolbar.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_SAMSUNG_KEYBOARD)
     category(SBOARD)

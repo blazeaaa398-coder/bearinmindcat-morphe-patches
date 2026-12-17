@@ -26,7 +26,8 @@ import java.util.Map;
  * Java through AlerterNativeManager.updateAlertersRepository(NativeAlertRepositoryUpdate). The patch
  * calls alerts() from there with that update; this reads each alert's type, title, position and
  * trigger distance and broadcasts them on the phone (org.ungoogled.waze.ALERTS, plain intent extras)
- * to whichever app is listening -- Ungoogled Maps with Waze alerts turned on draws them on its map.
+ * package-restricted to Maps (stock, Ungoogled and microG package names) -- Ungoogled Maps with
+ * Waze alerts turned on draws them on its map. No other app can listen in.
  * Nothing leaves the phone. While there are alerts the same list goes out again every minute, so
  * Maps knows Waze is still running; once Waze is gone, Maps drops them a few minutes later. A Maps
  * that has just started, or just had the alerts switched on, asks for the list
@@ -60,6 +61,15 @@ public final class Bridge {
      */
     static final String ACTION_WAKE = "org.ungoogled.waze.WAKE";
     private static final android.os.Binder WAKE_BINDER = new android.os.Binder();
+    /**
+     * The Maps packages the alerts are sent to: stock Maps, Ungoogled Maps and its microG build.
+     * A Maps renamed to a custom package name will not receive them.
+     */
+    private static final String[] MAPS_PACKAGES = {
+            "com.google.android.apps.maps",
+            "org.ungoogled.android.apps.maps",
+            "org.ungoogled.android.apps.maps.microg",
+    };
     private static final long HEARTBEAT_MS = 60_000L;
     private static final long SAME_AGAIN_MS = 20_000L;
     private static final long ASKED_AGAIN_MS = 2_000L;
@@ -267,7 +277,7 @@ public final class Bridge {
             Log.w("UA", "Waze alerts bridge: no context yet");
             return;
         }
-        c.sendBroadcast(i);
+        for (String mapsPackage : MAPS_PACKAGES) c.sendBroadcast(new Intent(i).setPackage(mapsPackage));
         Log.i("UA", "Waze alerts shared: " + count);
     }
 

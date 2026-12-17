@@ -23,7 +23,7 @@ private object GooglePlayServiceFeatureFingerprint : Fingerprint(
 val removeGoogleServicesPatch = bytecodePatch(
     name = "Remove Google services",
     description = "Turns off Google Maps and Play services location; maps and places are hidden.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_SAMSUNG_GALLERY)
 
