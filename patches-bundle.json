@@ -3,5 +3,5 @@
   "description": "BOS fork v2.10.11: deepens Gmail/Maps floating glass bars to Telegram-style frost, fixes Gmail dark double-capsule outline and icon centering, compacts Maps bar, adds Gmail adaptive dark icon (black background at night, same M) and restores All inboxes on launcher open. Glass code audited 2026-12-21: no analytics, no network, no identifiers, no permissions added. Everything else unchanged from v2.10.8. Not device-tested.",
   "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.11/patches-2.10.11.mpp",
   "signature_download_url": "",
-  "version": "2.10.11"
+  "version": "2.10.12"
 }
