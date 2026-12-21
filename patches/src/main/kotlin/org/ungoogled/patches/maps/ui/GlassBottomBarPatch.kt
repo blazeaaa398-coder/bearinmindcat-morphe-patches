@@ -92,7 +92,8 @@ val mapsGlassBarDiagnosticDumpPatch = bytecodePatch(
 val mapsdayNightIconPatch = resourcePatch(
     name = "Day/night app icon",
     description = "Original Google launcher icon with a white background in light mode " +
-        "and a black background in dark mode. Same icon, colour follows the system theme.",
+        "and a dark grey gradient background in dark mode, like system night icons. " +
+        "Same icon, colour follows the system theme.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
@@ -125,7 +126,9 @@ val mapsdayNightIconPatch = resourcePatch(
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                     "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
                     "android:shape=\"rectangle\">\n" +
-                    "    <solid android:color=\"#000000\" />\n</shape>\n",
+                    "    <gradient android:type=\"linear\" android:angle=\"270\" " +
+                        "android:startColor=\"#2B2B30\" android:centerColor=\"#17171B\" " +
+                        "android:endColor=\"#0A0A0C\" />\n</shape>\n",
             )
             var done = 0
             for ((type, name) in icons) {
@@ -258,7 +261,9 @@ val mapsdayNightIconPatch = resourcePatch(
                             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                                 "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
                                 "android:shape=\"rectangle\">\n" +
-                                "    <solid android:color=\"#000000\" />\n</shape>\n",
+                                "    <gradient android:type=\"linear\" android:angle=\"270\" " +
+                        "android:startColor=\"#2B2B30\" android:centerColor=\"#17171B\" " +
+                        "android:endColor=\"#0A0A0C\" />\n</shape>\n",
                         )
                     }
                 }
