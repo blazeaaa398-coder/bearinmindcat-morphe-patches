@@ -96,17 +96,21 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> LAST_REST = new WeakHashMap<>();
     private static final WeakHashMap<Activity, View> STYLED_BAR = new WeakHashMap<>();
     private static final WeakHashMap<Activity, String> LAST_DUMP = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> LAST_DUMP_AT = new WeakHashMap<>();
     private static final WeakHashMap<View, android.graphics.drawable.Drawable> OUR_BG =
             new WeakHashMap<>();
     private static boolean installed;
     private static boolean applying;
     private static final List<Rect> ITEMS = new ArrayList<>();
     private static final Rect SELECTED = new Rect();
-    private static boolean allInboxesDone;
+    private static final WeakHashMap<Activity, Boolean> AI_DONE = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Integer> AI_ATTEMPTS = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> AI_LAST_TRY = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> AI_DRAWER = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> WAS_STOPPED = new WeakHashMap<>();
     /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
     private static final StringBuilder SCROLL_LOG = new StringBuilder();
     private static String lastScrollLine = "";
-    private static int allInboxesAttempts;
 
     private GlassBar() {
     }
@@ -121,16 +125,36 @@ public final class GlassBar {
         installed = true;
         try {
             app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
-                @Override public void onActivityCreated(Activity a, Bundle b) { }
-                @Override public void onActivityStarted(Activity a) { }
+                @Override public void onActivityCreated(Activity a, Bundle b) { onCreated(a); }
+                @Override public void onActivityStarted(Activity a) { onStarted(a); }
                 @Override public void onActivityResumed(Activity a) { schedule(a); }
                 @Override public void onActivityPaused(Activity a) { FRAME_LOOP.put(a, Boolean.FALSE); }
-                @Override public void onActivityStopped(Activity a) { }
+                @Override public void onActivityStopped(Activity a) { onStopped(a); }
                 @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
                 @Override public void onActivityDestroyed(Activity a) { LISTENING.remove(a); }
             });
         } catch (Throwable ignored) {
         }
+    }
+
+
+    private static boolean isLauncherOpen(Activity a) {
+        try {
+            android.content.Intent i = a.getIntent();
+            if (i == null || i.getAction() == null || !i.getAction().contains("MAIN")) return false;
+            return (i.getFlags() & android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+        } catch (Throwable ignored) { return false; }
+    }
+    private static void resetAllInboxes(Activity a) {
+        AI_DONE.remove(a); AI_ATTEMPTS.remove(a); AI_LAST_TRY.remove(a); AI_DRAWER.remove(a);
+    }
+    private static void onCreated(Activity a) { if (isLauncherOpen(a)) resetAllInboxes(a); }
+    private static void onStarted(Activity a) {
+        if (Boolean.TRUE.equals(WAS_STOPPED.remove(a)) && isLauncherOpen(a)) resetAllInboxes(a);
+    }
+    private static void onStopped(Activity a) { WAS_STOPPED.put(a, Boolean.TRUE); }
+    private static boolean allInboxesPending(Activity a) {
+        return isLauncherOpen(a) && !Boolean.TRUE.equals(AI_DONE.get(a));
     }
 
     private static void schedule(Activity activity) {
@@ -148,37 +172,53 @@ public final class GlassBar {
         }
     }
 
+    private static boolean capsuleIntact(Activity activity, View bar, boolean night) {
+        if (bar == null || bar.getParent() == null || !bar.isAttachedToWindow()
+                || bar.getVisibility() != View.VISIBLE) return false;
+        if (bar.getBackground() != OUR_BG.get(bar)) return false;
+        if (!Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))) return false;
+        if (bar.getPaddingTop() != dp(activity, 8)
+                || bar.getPaddingBottom() != dp(activity, 2)) return false;
+        ViewGroup.LayoutParams lp = bar.getLayoutParams();
+        if (lp == null || lp.height != dp(activity, 62)) return false;
+        if (lp instanceof MarginLayoutParams) {
+            MarginLayoutParams mlp = (MarginLayoutParams) lp;
+            if (mlp.leftMargin != dp(activity, 44) || mlp.rightMargin != dp(activity, 44)
+                    || mlp.bottomMargin != dp(activity, 12)) return false;
+        }
+        if (lp instanceof FrameLayout.LayoutParams
+                && ((FrameLayout.LayoutParams) lp).gravity
+                        != (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)) return false;
+        if (lp instanceof LinearLayout.LayoutParams
+                && ((LinearLayout.LayoutParams) lp).gravity != Gravity.CENTER_HORIZONTAL) return false;
+        return true;
+    }
+
     private static synchronized void apply(Activity activity) {
         if (applying) return;
         long now = System.currentTimeMillis();
-        Long last = LAST_APPLY.get(activity);
         boolean night = isNight(activity);
         boolean nightChanged = LAST_NIGHT.get(activity) != null
                 && LAST_NIGHT.get(activity) != night;
         LAST_NIGHT.put(activity, night);
-        if (!nightChanged && last != null && now - last < 400) return;
-        // Fast path during scroll: the real bar is already styled for
-        // this theme and the app has not reset it. Do not walk the
-        // hierarchy, restyle, or rewrite the dump on layout passes;
-        // Gmail/Maps native hide/show translation runs untouched.
         View styledBar = STYLED_BAR.get(activity);
-        // Maps resets layout params on tab/theme change (dump 1.0.11
-        // night: bottom_nav full width [0,2114,1080,2354], no margins).
-        // Fast path only while capsule margins/height are still intact;
-        // otherwise fall through and re-apply them.
-        boolean capsuleIntact = false;
-        if (styledBar != null) {
-            ViewGroup.LayoutParams lp = styledBar.getLayoutParams();
-            capsuleIntact = !(lp instanceof MarginLayoutParams)
-                    || (((MarginLayoutParams) lp).leftMargin == dp(activity, 44)
-                    && ((MarginLayoutParams) lp).rightMargin == dp(activity, 44)
-                    && ((MarginLayoutParams) lp).bottomMargin == dp(activity, 12));
-        }
-        if (!nightChanged && styledBar != null && styledBar.getParent() != null
-                && capsuleIntact
-                && styledBar.getBackground() == OUR_BG.get(styledBar)
-                && Boolean.valueOf(night).equals(STYLED_NIGHT.get(styledBar))) {
-            return;
+        boolean intact = !nightChanged && capsuleIntact(activity, styledBar, night);
+        if (intact) {
+            // Bar is fine. Still service All inboxes (Gmail) and an
+            // honest periodic dump refresh; neither may be skipped
+            // just because the capsule is already styled.
+            boolean dumpDue = dumpPatched() && (LAST_DUMP_AT.get(activity) == null
+                    || now - LAST_DUMP_AT.get(activity) >= 2000);
+            if (!allInboxesPending(activity) && !dumpDue) return;
+            Long last = LAST_APPLY.get(activity);
+            if (!dumpDue && last != null && now - last < 300) return;
+        } else if (styledBar == null && !nightChanged) {
+            // No bar styled yet: throttle full hierarchy scans only.
+            // A styled-but-broken bar (Gmail recreates hub_tabs_nav per
+            // tab, Maps resets bottom_nav params) re-styles immediately
+            // on this layout pass, never inside a throttle window.
+            Long last = LAST_APPLY.get(activity);
+            if (last != null && now - last < 400) return;
         }
         LAST_APPLY.put(activity, now);
         applying = true;
@@ -298,10 +338,16 @@ public final class GlassBar {
         }
 
         if (dumpPatched()) {
+            View sb = STYLED_BAR.get(activity);
+            dump.append("styledBar=").append(sb == null ? "none" : sb.getClass().getName()
+                    + " bounds=" + boundsOf(sb) + " paddingTop=" + sb.getPaddingTop()
+                    + " paddingBottom=" + sb.getPaddingBottom()).append('\n');
+            dump.append("allInboxesPending=").append(allInboxesPending(activity)).append('\n');
             dump.append("== scroll geometry log ==\n").append(SCROLL_LOG);
             String dumpText = dump.toString();
             if (!dumpText.equals(LAST_DUMP.get(activity))) {
                 LAST_DUMP.put(activity, dumpText);
+                LAST_DUMP_AT.put(activity, System.currentTimeMillis());
                 writeDump(activity, dumpText);
             }
         }
@@ -310,51 +356,90 @@ public final class GlassBar {
 
     /**
      * Gmail has no setting to default to All inboxes and forgets it on
-     * relaunch. On a launcher open only, once per process, select it via
+     * relaunch. On every launcher open, select it via
      * the drawer (view or Compose semantics). Notification/deep-link
      * opens are left alone. No data leaves the device.
      */
     private static void restoreAllInboxes(Activity activity, List<View> all) {
-        if (allInboxesDone || allInboxesAttempts > 6) return;
+        if (Boolean.TRUE.equals(AI_DONE.get(activity))) return;
         try {
-            String action = activity.getIntent() != null ? activity.getIntent().getAction() : null;
-            if (action != null && !action.contains("MAIN")) { allInboxesDone = true; return; }
-            allInboxesAttempts++;
-            for (View v : all) {
-                String text = v instanceof TextView && ((TextView) v).getText() != null
-                        ? ((TextView) v).getText().toString() : "";
-                String desc = v.getContentDescription() != null
-                        ? v.getContentDescription().toString() : "";
-                if (isAllInboxes(text) || isAllInboxes(desc)) {
+            if (!isLauncherOpen(activity)) { AI_DONE.put(activity, Boolean.TRUE); return; }
+            long now = System.currentTimeMillis();
+            Long lastTry = AI_LAST_TRY.get(activity);
+            if (lastTry != null && now - lastTry < 300) return;
+            AI_LAST_TRY.put(activity, now);
+            int attempts = AI_ATTEMPTS.get(activity) == null ? 0 : AI_ATTEMPTS.get(activity);
+            attempts++;
+            AI_ATTEMPTS.put(activity, attempts);
+            // Exact All inboxes first, All mail only as fallback.
+            for (int pass = 0; pass < 2; pass++) {
+                for (View v : all) {
+                    String text = v instanceof TextView && ((TextView) v).getText() != null
+                            ? ((TextView) v).getText().toString() : "";
+                    String desc = v.getContentDescription() != null
+                            ? v.getContentDescription().toString() : "";
+                    boolean match = pass == 0
+                            ? (isAllInboxes(text) || isAllInboxes(desc))
+                            : (isAllMail(text) || isAllMail(desc));
+                    if (!match) continue;
                     View target = v;
                     while (target != null && !target.isClickable()
                             && target.getParent() instanceof View) {
                         target = (View) target.getParent();
                     }
-                    if (target != null && target.performClick()) { allInboxesDone = true; return; }
+                    if (target != null && target.performClick()) {
+                        AI_DONE.put(activity, Boolean.TRUE);
+                        return;
+                    }
+                }
+                if (pass == 0) {
+                    for (View v : all) {
+                        if (!v.getClass().getName().contains("AndroidComposeView")) continue;
+                        AccessibilityNodeInfo rootNode = null;
+                        try {
+                            rootNode = v.createAccessibilityNodeInfo();
+                            if (rootNode != null && clickSemantics(rootNode, 0)) {
+                                AI_DONE.put(activity, Boolean.TRUE);
+                                return;
+                            }
+                        } catch (Throwable ignored) {
+                        } finally { if (rootNode != null) rootNode.recycle(); }
+                    }
                 }
             }
-            for (View v : all) {
-                if (!v.getClass().getName().contains("AndroidComposeView")) continue;
-                AccessibilityNodeInfo rootNode = null;
-                try {
-                    rootNode = v.createAccessibilityNodeInfo();
-                    if (rootNode != null && clickSemantics(rootNode, 0)) {
-                        allInboxesDone = true; return;
-                    }
-                } catch (Throwable ignored) {
-                } finally { if (rootNode != null) rootNode.recycle(); }
-            }
-            if (allInboxesAttempts == 2) {
+            if (attempts >= 2 && !Boolean.TRUE.equals(AI_DRAWER.get(activity))) {
                 for (View v : all) {
                     String desc = v.getContentDescription() != null
                             ? v.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
                     if (desc.contains("navigation drawer") || desc.contains("open drawer")
-                            || desc.equals("menu")) { v.performClick(); return; }
+                            || desc.equals("menu")) {
+                        if (v.performClick()) AI_DRAWER.put(activity, Boolean.TRUE);
+                        return;
+                    }
                 }
+            }
+            if (attempts > 14) {
+                // Give up for this load; close the drawer we opened.
+                if (Boolean.TRUE.equals(AI_DRAWER.get(activity))) {
+                    for (View v : all) {
+                        String desc = v.getContentDescription() != null
+                                ? v.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
+                        if (desc.contains("close drawer") || desc.contains("close navigation")) {
+                            v.performClick();
+                            break;
+                        }
+                    }
+                }
+                AI_DONE.put(activity, Boolean.TRUE);
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    private static boolean isAllMail(String value) {
+        String v = value.trim().toLowerCase(Locale.ROOT);
+        return v.equals("all mail") || v.contains("вся пошта")
+                || v.contains("вся почта") || v.contains("уся пошта");
     }
 
     private static boolean isAllInboxes(String value) {
@@ -562,21 +647,50 @@ public final class GlassBar {
                 ((TextView) child).setIncludeFontPadding(false);
             }
         }
+        // Menu container fills the capsule height, centred vertically,
+        // so icons centre on every tab instance, not just one.
+        if (bar instanceof ViewGroup && ((ViewGroup) bar).getChildCount() > 0) {
+            View menu = ((ViewGroup) bar).getChildAt(0);
+            ViewGroup.LayoutParams mlp2 = menu.getLayoutParams();
+            if (mlp2 != null && mlp2.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                mlp2.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                menu.setLayoutParams(mlp2);
+            }
+            if (menu instanceof LinearLayout) {
+                ((LinearLayout) menu).setGravity(Gravity.CENTER_VERTICAL);
+            }
+        }
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
-        if (lp != null && lp.height != dp(activity, 62)) lp.height = dp(activity, 62);
+        boolean lpChanged = false;
+        if (lp != null && lp.height != dp(activity, 62)) { lp.height = dp(activity, 62); lpChanged = true; }
+        if (lp instanceof FrameLayout.LayoutParams
+                && ((FrameLayout.LayoutParams) lp).gravity
+                        != (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)) {
+            ((FrameLayout.LayoutParams) lp).gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            lpChanged = true;
+        }
+        if (lp instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) lp;
+            if (llp.gravity != Gravity.CENTER_HORIZONTAL || llp.weight != 0f) {
+                llp.gravity = Gravity.CENTER_HORIZONTAL;
+                llp.weight = 0f;
+                lpChanged = true;
+            }
+        }
         if (lp instanceof MarginLayoutParams) {
             MarginLayoutParams mlp = (MarginLayoutParams) lp;
             // Narrower Telegram-like capsule, centred.
             if (mlp.leftMargin != dp(activity, 44)
                     || mlp.rightMargin != dp(activity, 44)
-                    || mlp.bottomMargin != dp(activity, 12)
-                    || mlp.height != dp(activity, 62)) {
+                    || mlp.bottomMargin != dp(activity, 12)) {
                 mlp.leftMargin = dp(activity, 44);
                 mlp.rightMargin = dp(activity, 44);
                 mlp.bottomMargin = dp(activity, 12);
-                bar.setLayoutParams(mlp);
+                lpChanged = true;
             }
+            if (lpChanged) bar.setLayoutParams(mlp);
         } else if (lp != null) {
+            if (lpChanged) bar.setLayoutParams(lp);
             // No margins available: shrink width and centre so the bar
             // still floats instead of staying stock full-width (Maps light).
             int rootW = activity.getWindow().getDecorView().getWidth();
