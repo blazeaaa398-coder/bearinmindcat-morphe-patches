@@ -416,7 +416,7 @@ public final class GlassBar {
                 break;
             }
         }
-        int height = dp(activity, 76);
+        int height = dp(activity, 80);
         int top = rootH - height;
         if (overlay == null) {
             overlay = new CapsuleOverlay(activity);
@@ -430,7 +430,7 @@ public final class GlassBar {
         lp.topMargin = top;
         overlay.setLayoutParams(lp);
         int ground = themeBackground(activity);
-        overlay.configure(isNight(activity), ground, dp(activity, 14), dp(activity, 12),
+        overlay.configure(isNight(activity), ground, dp(activity, 14), dp(activity, 16),
                 dp(activity, 2));
         overlay.bringToFront();
     }

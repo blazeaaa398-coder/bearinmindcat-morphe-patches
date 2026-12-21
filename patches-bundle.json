@@ -1,7 +1,7 @@
 {
   "created_at": "2026-12-21T11:22:32",
-  "description": "BOS fork v2.10.9: deepens Gmail/Maps floating glass bars to Telegram-style frost, fixes Gmail dark double-capsule outline, compacts Maps bar height/labels. Glass code audited 2026-12-21: no analytics, no network, no identifiers, no permissions added. Everything else unchanged from v2.10.8. Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.9/patches-2.10.9.mpp",
+  "description": "BOS fork v2.10.10: deepens Gmail/Maps floating glass bars to Telegram-style frost, fixes Gmail dark double-capsule outline and icon centering, compacts Maps bar, adds Gmail adaptive dark icon (black background at night, same M). Glass code audited 2026-12-21: no analytics, no network, no identifiers, no permissions added. Everything else unchanged from v2.10.8. Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.10/patches-2.10.10.mpp",
   "signature_download_url": "",
-  "version": "2.10.9"
+  "version": "2.10.10"
 }

@@ -272,6 +272,35 @@ private val gmailMicrogResourcesPatch: ResourcePatch = resourcePatch(
             )
         }
 
+        // Adaptive dark icon: same M foreground, black background at night
+        // (light keeps Gmail's white background), like the original app.
+        File(res, "drawable").mkdirs()
+        File(res, "drawable/ungoogled_microg_background_night.xml").writeText(
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+                <solid android:color="#ff000000" />
+            </shape>
+            """.trimIndent() + "\n",
+        )
+        File(res, "mipmap-night-anydpi").mkdirs()
+        val nightForeground = if (keep) "@mipmap/adaptiveproduct_gmail_2026_foreground_color_108"
+            else "@drawable/ungoogled_microg_foreground"
+        val nightIcon = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+                <background android:drawable="@drawable/ungoogled_microg_background_night" />
+                <foreground android:drawable="$nightForeground" />
+                <monochrome android:drawable="@drawable/ic_launcher_monochrome_release" />
+            </adaptive-icon>
+            """.trimIndent() + "\n"
+        if (keep) {
+            File(res, "mipmap-night-anydpi/ic_launcher.xml").writeText(nightIcon)
+            File(res, "mipmap-night-anydpi/ic_launcher_round.xml").writeText(nightIcon)
+        } else {
+            File(res, "mipmap-night-anydpi/$ICON.xml").writeText(nightIcon)
+        }
+
         // Measured against this Gmail version.
         val expected = mapOf(
             // 3 account types (+1 Exchange package string of the same name), 3 sync authorities, 2 account-list URIs.
