@@ -72,6 +72,7 @@ public final class GlassBar {
     private static boolean installed;
     private static boolean applying;
     private static final List<Rect> ITEMS = new ArrayList<>();
+    private static final Rect SELECTED = new Rect();
     private static boolean allInboxesDone;
     private static int allInboxesAttempts;
 
@@ -237,6 +238,7 @@ public final class GlassBar {
         if (!applied) {
             Rect union = new Rect();
             ITEMS.clear();
+            SELECTED.setEmpty();
             Set<String> found = new HashSet<>();
             for (View compose : composeViews) {
                 AccessibilityNodeInfo root = null;
@@ -392,6 +394,10 @@ public final class GlassBar {
             if (bounds.top > rootH / 2 && bounds.height() > 0) {
                 found.add(label);
                 ITEMS.add(new Rect(bounds));
+                if (node.isSelected() || node.isChecked()
+                        || (parentSelected(node))) {
+                    SELECTED.set(bounds);
+                }
                 if (union.isEmpty()) union.set(bounds);
                 else union.union(bounds);
                 dump.append("semantics label=").append(label)
@@ -404,6 +410,18 @@ public final class GlassBar {
                 scanSemantics(activity, child, rootH, union, found, dump, depth + 1);
                 child.recycle();
             }
+        }
+    }
+
+    private static boolean parentSelected(AccessibilityNodeInfo node) {
+        try {
+            AccessibilityNodeInfo parent = node.getParent();
+            if (parent == null) return false;
+            boolean selected = parent.isSelected() || parent.isChecked();
+            parent.recycle();
+            return selected;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -604,7 +622,7 @@ public final class GlassBar {
         int[] g = pillGeometry(activity, union, items, rootW);
         overlay.setVisibility(View.VISIBLE);
         overlay.configure(isNight(activity), themeBackground(activity),
-                g[0], g[1], g[2], g[3], g[4]);
+                g[0], g[1], g[2], g[3], g[4], new Rect(SELECTED));
         overlay.bringToFront();
     }
 
@@ -627,6 +645,7 @@ public final class GlassBar {
             if (rootH == 0 || rootW == 0) return;
             Rect union = new Rect();
             ITEMS.clear();
+            SELECTED.setEmpty();
             Set<String> found = new HashSet<>();
             AccessibilityNodeInfo rootNode = null;
             try {
@@ -654,7 +673,7 @@ public final class GlassBar {
                 overlay.setVisibility(View.VISIBLE);
             }
             overlay.configure(isNight(activity), themeBackground(activity),
-                    g[0], g[1], g[2], g[3], g[4]);
+                    g[0], g[1], g[2], g[3], g[4], new Rect(SELECTED));
         } catch (Throwable ignored) {
         }
     }
@@ -686,6 +705,10 @@ public final class GlassBar {
         private int pillTopOffset;
         private int pillHeight;
         private int stripTop;
+        private int selLeft;
+        private int selRight;
+        private int selTop;
+        private int selBottom;
 
         public CapsuleOverlay(Context context) {
             super(context);
@@ -694,11 +717,24 @@ public final class GlassBar {
         }
 
         void configure(boolean night, int ground, int pillLeft, int pillRight,
-                       int pillTopOffset, int pillHeight, int stripTop) {
+                       int pillTopOffset, int pillHeight, int stripTop,
+                       Rect selected) {
+            int sL = 0, sR = 0, sT = 0, sB = 0;
+            if (selected != null && !selected.isEmpty()) {
+                // Highlight covers icon AND label: a centred pill around
+                // the selected item, nearly the capsule's full height.
+                int halfW = dp(getContext(), 40);
+                sL = selected.centerX() - halfW;
+                sR = selected.centerX() + halfW;
+                sT = pillTopOffset + dp(getContext(), 5);
+                sB = pillTopOffset + pillHeight - dp(getContext(), 5);
+            }
             if (this.night == night && this.ground == ground
                     && this.pillLeft == pillLeft && this.pillRight == pillRight
                     && this.pillTopOffset == pillTopOffset
-                    && this.pillHeight == pillHeight && this.stripTop == stripTop) {
+                    && this.pillHeight == pillHeight && this.stripTop == stripTop
+                    && this.selLeft == sL && this.selRight == sR
+                    && this.selTop == sT && this.selBottom == sB) {
                 return;
             }
             this.night = night;
@@ -708,6 +744,10 @@ public final class GlassBar {
             this.pillTopOffset = pillTopOffset;
             this.pillHeight = pillHeight;
             this.stripTop = stripTop;
+            this.selLeft = sL;
+            this.selRight = sR;
+            this.selTop = sT;
+            this.selBottom = sB;
             invalidate();
         }
 
@@ -751,6 +791,21 @@ public final class GlassBar {
             canvas.drawRect(pill.left, pill.top, pill.right,
                     pill.top + pill.height() / 2f, hi);
             canvas.restore();
+
+            if (selRight > selLeft) {
+                Paint sel = new Paint(Paint.ANTI_ALIAS_FLAG);
+                sel.setColor(night ? Color.argb(115, 138, 180, 248)
+                        : Color.argb(95, 26, 115, 232));
+                RectF selRect = new RectF(selLeft, selTop, selRight, selBottom);
+                float selRadius = selRect.height() / 2f;
+                canvas.drawRoundRect(selRect, selRadius, selRadius, sel);
+                Paint selStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+                selStroke.setStyle(Paint.Style.STROKE);
+                selStroke.setStrokeWidth(Math.max(1f, dp(getContext(), 1)));
+                selStroke.setColor(night ? Color.argb(170, 168, 199, 250)
+                        : Color.argb(150, 26, 115, 232));
+                canvas.drawRoundRect(selRect, selRadius, selRadius, selStroke);
+            }
 
             strokePaint.setStrokeWidth(Math.max(1f, dp(getContext(), 1)));
             strokePaint.setColor(night ? Color.argb(140, 255, 255, 255)
