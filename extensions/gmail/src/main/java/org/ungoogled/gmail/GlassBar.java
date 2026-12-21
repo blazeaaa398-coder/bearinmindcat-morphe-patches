@@ -79,6 +79,9 @@ public final class GlassBar {
     private static final List<Rect> ITEMS = new ArrayList<>();
     private static final Rect SELECTED = new Rect();
     private static boolean allInboxesDone;
+    /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
+    private static final StringBuilder SCROLL_LOG = new StringBuilder();
+    private static String lastScrollLine = "";
     private static int allInboxesAttempts;
 
     private GlassBar() {
@@ -292,7 +295,10 @@ public final class GlassBar {
             }
         }
 
-        if (dumpPatched()) writeDump(activity, dump.toString());
+        if (dumpPatched()) {
+            dump.append("== scroll geometry log ==\n").append(SCROLL_LOG);
+            writeDump(activity, dump.toString());
+        }
     }
 
 
@@ -681,6 +687,8 @@ public final class GlassBar {
                     if (rootNode != null) rootNode.recycle();
                 }
             }
+            logScroll("track found=" + found + " union=" + union.toShortString()
+                    + " rootH=" + rootH + " overlayVis=" + overlay.getVisibility());
             if (found.size() < 2 || union.isEmpty()) {
                 // Semantics lost (bar hidden/removed): hide with it
                 // instead of leaving a dropped capsule on screen. A
@@ -697,6 +705,10 @@ public final class GlassBar {
                 return;
             }
             int[] g = pillGeometry(activity, union, new ArrayList<>(ITEMS), rootW);
+            logScroll("pill left=" + g[0] + " right=" + g[1] + " top=" + g[2]
+                    + " bottom=" + g[3] + " eraseTop=" + g[4]
+                    + " union=" + union.toShortString()
+                    + " items=" + ITEMS + " selected=" + SELECTED.toShortString());
             Integer lastTop = LAST_PILL_TOP.get(activity);
             if (lastTop == null || lastTop != g[2]) {
                 LAST_PILL_TOP.put(activity, g[2]);
@@ -741,6 +753,10 @@ public final class GlassBar {
             Long current = SETTLE_TOKEN.get(activity);
             if (current != null && current == token) {
                 trackBar(activity);
+                if (dumpPatched()) {
+                    writeDump(activity, "glass-bar-dump scroll settle\n"
+                            + "== scroll geometry log ==\n" + SCROLL_LOG);
+                }
                 // If semantics were lost, a fresh apply pass rediscovers
                 // the bar and its ComposeViews instead of staying stale.
                 View decor = activity.getWindow().getDecorView();
@@ -923,6 +939,13 @@ public final class GlassBar {
 
     private static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static void logScroll(String line) {
+        if (!dumpPatched() || line.equals(lastScrollLine)) return;
+        lastScrollLine = line;
+        SCROLL_LOG.append(System.currentTimeMillis()).append(' ').append(line).append('\n');
+        if (SCROLL_LOG.length() > 60000) SCROLL_LOG.delete(0, SCROLL_LOG.length() - 60000);
     }
 
     private static void writeDump(Context context, String text) {
