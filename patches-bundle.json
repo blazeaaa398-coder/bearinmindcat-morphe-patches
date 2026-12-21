@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T12:26:53",
-  "description": "BOS fork v2.10.15: Gmail/Maps glass bars - scroll-shift fix (same-frame pre-draw tracking, draw-only geometry), narrower Telegram-like capsule, deeper frost, Maps dark-mode fix (Ukrainian/Russian labels, theme-switch re-apply), selected-tab highlight covering icon and label. Stock Google icons for Gmail and Maps in light and dark modes, no microG C badge, Gmail label renamed from microG Gmail to Gmail, Maps legacy icon off by default. Audited 2026-12-21: no analytics, no network, no identifiers, no permissions added. All inboxes restore unchanged. Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.15/patches-2.10.15.mpp",
+  "created_at": "2026-12-21T12:43:23",
+  "description": "BOS fork v2.10.16 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Gmail/Maps glass bar scroll-slip fix: tracking scans all ComposeViews (not last-found), Choreographer same-frame follow during hide/show translate plus debounced settle check, capsule hides with the bar instead of dropping. Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.16/patches-2.10.16.mpp",
   "signature_download_url": "",
-  "version": "2.10.15"
+  "version": "2.10.16"
 }
