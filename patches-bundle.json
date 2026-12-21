@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T12:43:23",
-  "description": "BOS fork v2.10.16 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Gmail/Maps glass bar scroll-slip fix: tracking scans all ComposeViews (not last-found), Choreographer same-frame follow during hide/show translate plus debounced settle check, capsule hides with the bar instead of dropping. Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.16/patches-2.10.16.mpp",
+  "created_at": "2026-12-21T12:46:20",
+  "description": "BOS fork v2.10.17 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Gmail/Maps glass bar scroll-slip fix, matte frosted glass (not glossy) in both bars, original Google app icons white by day and black by night. Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.17/patches-2.10.17.mpp",
   "signature_download_url": "",
-  "version": "2.10.16"
+  "version": "2.10.17"
 }
