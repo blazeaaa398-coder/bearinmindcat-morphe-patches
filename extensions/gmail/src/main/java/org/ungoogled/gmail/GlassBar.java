@@ -115,7 +115,8 @@ public final class GlassBar {
     private static final WeakHashMap<View, Integer> AI_SAVED_SCRIM = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> WAS_STOPPED = new WeakHashMap<>();
     private static final WeakHashMap<Activity, View> AI_COVER = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, View> AI_HIDDEN_CONTENT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, java.util.List<WeakReference<View>>> AI_HIDDEN_CONTENT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> AI_COVER_AT = new WeakHashMap<>();
     /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
     private static final StringBuilder SCROLL_LOG = new StringBuilder();
     private static String lastScrollLine = "";
@@ -165,7 +166,7 @@ public final class GlassBar {
         if (isLauncherOpen(a)) { resetAllInboxes(a); showCover(a); }
         else AI_DONE.put(a, Boolean.TRUE);
     }
-    private static void onStarted(Activity a) { WAS_STOPPED.remove(a); }
+    private static void onStarted(Activity a) { WAS_STOPPED.remove(a); if (!allInboxesPending(a)) removeCover(a); }
     private static void onStopped(Activity a) {
         WAS_STOPPED.put(a, Boolean.TRUE);
         AI_DONE.put(a, Boolean.TRUE);
@@ -190,7 +191,11 @@ public final class GlassBar {
             // the cover maximum elevation/translationZ.
             View content = decor.findViewById(android.R.id.content);
             if (content != null && content.getAlpha() != 0f) {
-                AI_HIDDEN_CONTENT.put(a, content);
+                java.util.List<WeakReference<View>> hidden = AI_HIDDEN_CONTENT.get(a);
+                if (hidden == null) { hidden = new ArrayList<>(); AI_HIDDEN_CONTENT.put(a, hidden); }
+                boolean known = false;
+                for (WeakReference<View> r : hidden) if (r.get() == content) known = true;
+                if (!known) hidden.add(new WeakReference<>(content));
                 content.setAlpha(0f);
             }
             View existing = AI_COVER.get(a);
@@ -212,6 +217,7 @@ public final class GlassBar {
                     ViewGroup.LayoutParams.MATCH_PARENT));
             cover.bringToFront();
             AI_COVER.put(a, cover);
+            AI_COVER_AT.put(a, System.currentTimeMillis());
             // Hard cap: never leave a blank cover stuck over Gmail.
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                 if (AI_COVER.get(a) == cover) {
@@ -219,13 +225,29 @@ public final class GlassBar {
                     restoreDrawerVisibility();
                     removeCover(a);
                 }
-            }, 7000);
+            }, 2500);
+        } catch (Throwable ignored) {}
+    }
+    /** Restore content alpha unconditionally: every view we hid,
+     *  plus whatever android.R.id.content is right now. 1.0.21
+     *  device verdict (dump gmail_3: cover=false, attempts=18):
+     *  cover was removed but the screen stayed black, so a single
+     *  tracked view was not enough. */
+    private static void restoreContentAlpha(Activity a) {
+        try {
+            java.util.List<WeakReference<View>> hidden = AI_HIDDEN_CONTENT.remove(a);
+            if (hidden != null) for (WeakReference<View> r : hidden) {
+                View v = r.get(); if (v != null) v.setAlpha(1f);
+            }
+            View decor = a.getWindow().getDecorView();
+            View content = decor.findViewById(android.R.id.content);
+            if (content != null && content.getAlpha() == 0f) content.setAlpha(1f);
         } catch (Throwable ignored) {}
     }
     private static void removeCover(Activity a) {
         try {
-            View hidden = AI_HIDDEN_CONTENT.remove(a);
-            if (hidden != null) hidden.setAlpha(1f);
+            restoreContentAlpha(a);
+            AI_COVER_AT.remove(a);
             View cover = AI_COVER.remove(a);
             if (cover != null && cover.getParent() instanceof ViewGroup) {
                 ((ViewGroup) cover.getParent()).removeView(cover);
@@ -276,6 +298,19 @@ public final class GlassBar {
     }
 
     private static synchronized void apply(Activity activity) {
+        // Watchdog: never leave Gmail black. If restore is done or
+        // the cover outlived its cap, force alpha back and drop it.
+        try {
+            Long coverAt = AI_COVER_AT.get(activity);
+            if (!allInboxesPending(activity)) {
+                if (AI_COVER.containsKey(activity) || AI_HIDDEN_CONTENT.containsKey(activity)) removeCover(activity);
+                else restoreContentAlpha(activity);
+            } else if (coverAt != null && System.currentTimeMillis() - coverAt > 2500) {
+                AI_DONE.put(activity, Boolean.TRUE);
+                restoreDrawerVisibility();
+                removeCover(activity);
+            }
+        } catch (Throwable ignored) {}
         if (applying) return;
         long now = System.currentTimeMillis();
         boolean night = isNight(activity);
