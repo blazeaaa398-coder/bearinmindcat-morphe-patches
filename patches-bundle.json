@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T13:08:36",
-  "description": "BOS fork v2.10.20 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Day/night icon patch fixed for Gmail and Maps, Maps light-mode floating matte frosted capsule, Gmail scroll-geometry diagnostic dump and Maps dump on by default (local files only). Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.20/patches-2.10.20.mpp",
+  "created_at": "2026-12-21T13:12:14",
+  "description": "BOS fork v2.10.21 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Day/night icon patch fixed for Gmail and Maps, translucent matte frosted glass capsule like the YouTube bar in Gmail and Maps, diagnostic dumps on by default (local files only). Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.21/patches-2.10.21.mpp",
   "signature_download_url": "",
-  "version": "2.10.20"
+  "version": "2.10.21"
 }
