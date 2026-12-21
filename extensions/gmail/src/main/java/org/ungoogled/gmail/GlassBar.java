@@ -114,6 +114,7 @@ public final class GlassBar {
     private static final WeakHashMap<View, Float> AI_SAVED_ALPHA = new WeakHashMap<>();
     private static final WeakHashMap<View, Integer> AI_SAVED_SCRIM = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> WAS_STOPPED = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, View> AI_COVER = new WeakHashMap<>();
     /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
     private static final StringBuilder SCROLL_LOG = new StringBuilder();
     private static String lastScrollLine = "";
@@ -154,16 +155,69 @@ public final class GlassBar {
     private static void resetAllInboxes(Activity a) {
         AI_DONE.remove(a); AI_ATTEMPTS.remove(a); AI_LAST_TRY.remove(a); AI_DRAWER.remove(a); AI_CLICK_AT.remove(a); AI_REAL_CLICKS.remove(a); AI_LIST_SIG.remove(a); AI_DRAWER_AT.remove(a);
     }
-    private static void onCreated(Activity a) { if (isLauncherOpen(a)) resetAllInboxes(a); }
-    private static void onStarted(Activity a) {
-        if (Boolean.TRUE.equals(WAS_STOPPED.remove(a)) && isLauncherOpen(a)) resetAllInboxes(a);
+    // Cold launcher load only. Returning from recents or switching
+    // back into Gmail must never reopen the drawer or re-run restore
+    // (device verdict 2026-12-21: drawer opened/closed on every
+    // app switch back). So state resets only in onCreated, never in
+    // onStarted, and stopping cancels any pending restore for good.
+    private static void onCreated(Activity a) {
+        if (isLauncherOpen(a)) { resetAllInboxes(a); showCover(a); }
+        else AI_DONE.put(a, Boolean.TRUE);
     }
-    private static void onStopped(Activity a) { WAS_STOPPED.put(a, Boolean.TRUE); }
+    private static void onStarted(Activity a) { WAS_STOPPED.remove(a); }
+    private static void onStopped(Activity a) {
+        WAS_STOPPED.put(a, Boolean.TRUE);
+        AI_DONE.put(a, Boolean.TRUE);
+        removeCover(a);
+        restoreDrawerVisibility();
+    }
+    /** Blank cover over the whole activity while All inboxes loads.
+     *  The drawer navigation happens underneath; Бос sees a plain
+     *  splash-coloured screen for about a second, never the drawer. */
+    private static void showCover(Activity a) {
+        try {
+            if (!allInboxesPending(a)) return;
+            View decor = a.getWindow().getDecorView();
+            if (!(decor instanceof ViewGroup)) return;
+            View existing = AI_COVER.get(a);
+            if (existing != null && existing.getParent() == decor) {
+                existing.bringToFront(); return;
+            }
+            FrameLayout cover = new FrameLayout(a);
+            int bg = themeBackground(a);
+            if (bg == 0) bg = isNight(a) ? Color.rgb(16,16,20) : Color.rgb(250,250,252);
+            cover.setBackgroundColor(bg);
+            cover.setClickable(true);
+            cover.setFocusable(true);
+            ((ViewGroup) decor).addView(cover, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            cover.bringToFront();
+            AI_COVER.put(a, cover);
+            // Hard cap: never leave a blank cover stuck over Gmail.
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (AI_COVER.get(a) == cover) {
+                    AI_DONE.put(a, Boolean.TRUE);
+                    restoreDrawerVisibility();
+                    removeCover(a);
+                }
+            }, 7000);
+        } catch (Throwable ignored) {}
+    }
+    private static void removeCover(Activity a) {
+        try {
+            View cover = AI_COVER.remove(a);
+            if (cover != null && cover.getParent() instanceof ViewGroup) {
+                ((ViewGroup) cover.getParent()).removeView(cover);
+            }
+        } catch (Throwable ignored) {}
+    }
     private static boolean allInboxesPending(Activity a) {
         return isLauncherOpen(a) && !Boolean.TRUE.equals(AI_DONE.get(a));
     }
 
     private static void schedule(Activity activity) {
+        showCover(activity);
         Handler handler = new Handler(Looper.getMainLooper());
         for (long delay : new long[]{0, 300, 800, 1600, 3000, 5000}) {
             handler.postDelayed(() -> apply(activity), delay);
@@ -360,7 +414,7 @@ public final class GlassBar {
             dump.append("styledBar=").append(sb == null ? "none" : sb.getClass().getName()
                     + " bounds=" + boundsOf(sb) + " paddingTop=" + sb.getPaddingTop()
                     + " paddingBottom=" + sb.getPaddingBottom()).append('\n');
-            dump.append("allInboxesPending=").append(allInboxesPending(activity)).append(" attempts=").append(AI_ATTEMPTS.get(activity)).append(" drawerOpen=").append(drawerOpen(all)).append(" realClicks=").append(AI_REAL_CLICKS.get(activity)).append(" listSig=").append(listSignature(all)).append('\n');
+            dump.append("allInboxesPending=").append(allInboxesPending(activity)).append(" attempts=").append(AI_ATTEMPTS.get(activity)).append(" drawerOpen=").append(drawerOpen(all)).append(" realClicks=").append(AI_REAL_CLICKS.get(activity)).append(" listSig=").append(listSignature(all)).append(" cover=").append(AI_COVER.containsKey(activity)).append('\n');
             dump.append("== scroll geometry log ==\n").append(SCROLL_LOG);
             String dumpText = dump.toString();
             if (!dumpText.equals(LAST_DUMP.get(activity))) {
@@ -498,7 +552,8 @@ public final class GlassBar {
     private static void restoreAllInboxes(Activity activity, List<View> all) {
         if (Boolean.TRUE.equals(AI_DONE.get(activity))) return;
         try {
-            if (!isLauncherOpen(activity)) { AI_DONE.put(activity, Boolean.TRUE); return; }
+            if (!isLauncherOpen(activity)) { AI_DONE.put(activity, Boolean.TRUE); removeCover(activity); return; }
+            showCover(activity);
             long now = System.currentTimeMillis();
             Long lastTry = AI_LAST_TRY.get(activity);
             if (lastTry != null && now - lastTry < 300) return;
@@ -530,10 +585,10 @@ public final class GlassBar {
                 Integer before = AI_LIST_SIG.get(activity);
                 int sig = listSignature(all);
                 if (sig != 0 && before != null && sig != before) {
-                    restoreDrawerVisibility();
+                    restoreDrawerVisibility(); removeCover(activity);
                     AI_DONE.put(activity, Boolean.TRUE); return;
                 }
-                if (realClicks >= 2) { restoreDrawerVisibility(); AI_DONE.put(activity, Boolean.TRUE); return; }
+                if (realClicks >= 2) { restoreDrawerVisibility(); removeCover(activity); AI_DONE.put(activity, Boolean.TRUE); return; }
                 if (now - clickAt < 2500) return; // give the list time to reload
                 // Header says All inboxes but the list never changed:
                 // fall through and real-click again to force navigation.
@@ -544,7 +599,7 @@ public final class GlassBar {
             if (attempts > 120) {
                 if (open) closeDrawer(activity, all);
                 new Handler(Looper.getMainLooper()).postDelayed(
-                        () -> restoreDrawerVisibility(), 500);
+                        () -> { restoreDrawerVisibility(); removeCover(activity); }, 500);
                 AI_DONE.put(activity, Boolean.TRUE); return;
             }
             if (open && Boolean.TRUE.equals(AI_DRAWER.get(activity))) hideDrawerForRestore(all);
