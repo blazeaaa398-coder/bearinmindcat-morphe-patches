@@ -106,48 +106,68 @@ val gmaildayNightIconPatch = resourcePatch(
 ) {
     compatibleWith(COMPATIBILITY_GMAIL)
     execute {
+        // Patcher 2.0 decodes resources on request: without this the decoded
+        // res tree has no mipmap files and the icon lookup finds nothing
+        // (BOS 1.0.8 Gmail patching failure). Decode before reading.
+        decode("res/mipmap*", "res/drawable-anydpi*")
         val res = this["res"]
-        val names = linkedSetOf<String>()
+        // (resource type, name) pairs from every android:icon / roundIcon.
+        val icons = linkedSetOf<Pair<String, String>>()
         document("AndroidManifest.xml").use { manifest ->
             val elements = manifest.getElementsByTagName("*")
             for (i in 0 until elements.length) {
                 val element = elements.item(i) as org.w3c.dom.Element
                 for (attr in listOf("android:icon", "android:roundIcon")) {
                     val value = element.getAttribute(attr)
-                    if (value.startsWith("@mipmap/")) names.add(value.removePrefix("@mipmap/"))
+                    val match = Regex("@(mipmap|drawable)/(.+)").matchEntire(value)
+                    if (match != null) icons.add(match.groupValues[1] to match.groupValues[2])
                 }
             }
         }
-        if (names.isEmpty()) throw PatchException("launcher icon attributes not found")
-        java.io.File(res, "drawable").mkdirs()
-        java.io.File(res, "drawable/bos_icon_background_night.xml").writeText(
-            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-                "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
-                "android:shape=\"rectangle\">\n" +
-                "    <solid android:color=\"#000000\" />\n</shape>\n",
-        )
-        java.io.File(res, "mipmap-night-anydpi").mkdirs()
-        var done = 0
-        for (name in names) {
-            val source = listOf("mipmap-anydpi", "mipmap-anydpi-v26")
-                .map { java.io.File(res, "$it/$name.xml") }
-                .firstOrNull { it.exists() } ?: continue
-            val text = source.readText()
-            fun layer(tag: String): String? =
-                Regex("<$tag[^>]*android:drawable=\"([^\"]+)\"").find(text)?.groupValues?.get(1)
-            val foreground = layer("foreground") ?: continue
-            val monochrome = layer("monochrome")
-            val mono = if (monochrome != null)
-                "    <monochrome android:drawable=\"$monochrome\" />\n" else ""
-            java.io.File(res, "mipmap-night-anydpi/$name.xml").writeText(
+        // Graceful fallback: a cosmetic icon patch must never fail patching.
+        // If anything about the icon layout is unexpected, leave the stock
+        // icon in both modes and let the rest of the patches apply.
+        if (icons.isNotEmpty()) {
+            java.io.File(res, "drawable").mkdirs()
+            val background = java.io.File(res, "drawable/bos_icon_background_night.xml")
+            background.writeText(
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-                    "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n" +
-                    "    <background android:drawable=\"@drawable/bos_icon_background_night\" />\n" +
-                    "    <foreground android:drawable=\"$foreground\" />\n" + mono +
-                    "</adaptive-icon>\n",
+                    "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
+                    "android:shape=\"rectangle\">\n" +
+                    "    <solid android:color=\"#000000\" />\n</shape>\n",
             )
-            done++
+            var done = 0
+            for ((type, name) in icons) {
+                // Any qualifier variant of the type (mipmap-anydpi,
+                // mipmap-anydpi-v26, mipmap-anydpi-v33, drawable-anydpi...),
+                // preferring anydpi folders; the file must be an adaptive icon.
+                val dirs = res.listFiles().orEmpty()
+                    .filter { it.isDirectory && (it.name == type || it.name.startsWith("$type-")) }
+                    .sortedByDescending { it.name.contains("anydpi") }
+                val source = dirs.map { java.io.File(it, "$name.xml") }
+                    .firstOrNull { it.isFile && it.readText().contains("<adaptive-icon") }
+                    ?: continue
+                val text = source.readText()
+                // Copy the foreground / monochrome elements verbatim, so
+                // inset and bitmap layers survive, not just drawable refs.
+                fun layer(tag: String): String? =
+                    Regex("<$tag\\b[^>]*(?:/>|>.*?</$tag>)", RegexOption.DOT_MATCHES_ALL)
+                        .find(text)?.value
+                val foreground = layer("foreground") ?: continue
+                val monochrome = layer("monochrome")
+                val nightDir = if (type == "mipmap") "mipmap-night-anydpi" else "drawable-night-anydpi"
+                java.io.File(res, nightDir).mkdirs()
+                java.io.File(res, "$nightDir/$name.xml").writeText(
+                    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+                        "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n" +
+                        "    <background android:drawable=\"@drawable/bos_icon_background_night\" />\n" +
+                        "    " + foreground + "\n" +
+                        (if (monochrome != null) "    " + monochrome + "\n" else "") +
+                        "</adaptive-icon>\n",
+                )
+                done++
+            }
+            if (done == 0) background.delete()
         }
-        if (done == 0) throw PatchException("adaptive launcher icon not found for $names")
     }
 }
