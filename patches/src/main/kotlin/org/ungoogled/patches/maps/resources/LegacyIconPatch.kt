@@ -72,30 +72,16 @@ private fun microgC(): String {
 val legacyIconPatch = resourcePatch(
     name = "Legacy icon",
     description = "Uses the flat multicolour pin Maps had before the 2025 gradient icon as the launcher icon " +
-        "and on the screen Maps opens with. With Add microG-RE support, microG's C sits in the pin's circle.",
-    default = true,
+        "and on the screen Maps opens with. Off by default in BOS: the stock Google icon stays, day and night.",
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
 
     execute {
         val res = this["res"]
         File(res, "drawable").mkdirs()
-        // microG Maps: the same pin with microG's C laid over its circle.
-        val pin = if (MicrogSelection.builds(this, "Legacy icon")) {
-            File(res, "drawable/${LEGACY}_microg_c.xml").writeText(microgC())
-            File(res, "drawable/${LEGACY}_microg_pin.xml").writeText(
-                """
-                <?xml version="1.0" encoding="utf-8"?>
-                <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-                    <item android:drawable="$PIN" />
-                    <item android:drawable="@drawable/${LEGACY}_microg_c" />
-                </layer-list>
-                """.trimIndent() + "\n",
-            )
-            "@drawable/${LEGACY}_microg_pin"
-        } else {
-            PIN
-        }
+        // BOS: no microG C badge on the pin.
+        val pin = PIN
         File(res, "drawable/${LEGACY}_foreground.xml").writeText(
             """
             <?xml version="1.0" encoding="utf-8"?>
