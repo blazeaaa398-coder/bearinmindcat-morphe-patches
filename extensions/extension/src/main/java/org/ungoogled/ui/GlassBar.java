@@ -60,7 +60,7 @@ import java.util.WeakHashMap;
  */
 public final class GlassBar {
     private static final String OVERLAY_TAG = "bos.glass.capsule";
-    private static final String[] LABELS = {"explore", "saved", "contribute", "add", "you"};
+    private static final String[] LABELS = {"explore", "saved", "contribute", "add", "you", "огляд", "збережено", "додати", "обзор", "сохранено", "добавить", "ви", "вы"};
     private static final String DUMP_FILE = "maps-glass-dump.txt";
     private static final WeakHashMap<Activity, Boolean> LISTENING = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Long> LAST_APPLY = new WeakHashMap<>();
@@ -68,6 +68,7 @@ public final class GlassBar {
     private static final WeakHashMap<View, Boolean> LIFTED = new WeakHashMap<>();
     private static final WeakHashMap<Activity, WeakReference<View>> COMPOSE = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> TRACKING = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> LAST_NIGHT = new WeakHashMap<>();
     private static boolean installed;
     private static boolean applying;
     private static final List<Rect> ITEMS = new ArrayList<>();
@@ -129,7 +130,11 @@ public final class GlassBar {
         if (applying) return;
         long now = System.currentTimeMillis();
         Long last = LAST_APPLY.get(activity);
-        if (last != null && now - last < 400) return;
+        boolean night = isNight(activity);
+        boolean nightChanged = LAST_NIGHT.get(activity) != null
+                && LAST_NIGHT.get(activity) != night;
+        LAST_NIGHT.put(activity, night);
+        if (!nightChanged && last != null && now - last < 400) return;
         LAST_APPLY.put(activity, now);
         applying = true;
         try {
@@ -548,8 +553,12 @@ public final class GlassBar {
             } finally {
                 if (rootNode != null) rootNode.recycle();
             }
-            if (found.size() < 2 || union.isEmpty()
-                    || union.centerY() > rootH - dp(activity, 20)) {
+            if (found.size() < 2 || union.isEmpty()) {
+                // Transient semantics loss (theme switch, scroll churn):
+                // keep last geometry instead of flashing the stock bar.
+                return;
+            }
+            if (union.centerY() > rootH - dp(activity, 20)) {
                 if (overlay.getVisibility() != View.INVISIBLE) {
                     overlay.setVisibility(View.INVISIBLE);
                 }
