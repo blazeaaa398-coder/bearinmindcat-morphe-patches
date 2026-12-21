@@ -173,15 +173,18 @@ public final class GlassBar {
     }
 
     private static boolean capsuleIntact(Activity activity, View bar, boolean night) {
-        if (bar == null || bar.getParent() == null || !bar.isAttachedToWindow()
-                || bar.getVisibility() != View.VISIBLE) return false;
+        // Visibility is NOT checked: Gmail hides/translates the bar
+        // while scrolling, and treating that as broken ran a full
+        // hierarchy scan on every layout pass, throttling 120fps
+        // scrolling. A hidden but styled bar needs no work at all.
+        if (bar == null || bar.getParent() == null || !bar.isAttachedToWindow()) return false;
         if (bar.getBackground() != OUR_BG.get(bar)) return false;
         if (!Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))) return false;
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
         if (lp == null || lp.height != dp(activity, 62)) return false;
         if (lp instanceof MarginLayoutParams) {
             MarginLayoutParams mlp = (MarginLayoutParams) lp;
-            if (mlp.leftMargin != dp(activity, 44) || mlp.rightMargin != dp(activity, 44)
+            if (mlp.leftMargin != dp(activity, 72) || mlp.rightMargin != dp(activity, 72)
                     || mlp.bottomMargin != dp(activity, 12)) return false;
         }
         if (lp instanceof FrameLayout.LayoutParams
@@ -201,6 +204,12 @@ public final class GlassBar {
         LAST_NIGHT.put(activity, night);
         View styledBar = STYLED_BAR.get(activity);
         boolean intact = !nightChanged && capsuleIntact(activity, styledBar, night);
+        if (intact && !centeredOk(styledBar)) {
+            // Tab instance reset its item gravity/label space (Mail tab
+            // icons at the top). Fix directly on the known bar: cheap,
+            // no hierarchy scan, no capsule restyle.
+            ensureCentered(styledBar);
+        }
         if (intact) {
             // Bar is fine. Still service All inboxes (Gmail) and an
             // honest periodic dump refresh; neither may be skipped
@@ -585,6 +594,86 @@ public final class GlassBar {
         return 0;
     }
 
+
+    /**
+     * Icons centred vertically on BOTH tabs. Meet centred itself, Mail
+     * kept icons at the top: its item layout reserves label space below
+     * the icon (label not shown) and gravity is top. Cheap direct-child
+     * check only, so apply() can verify it on every layout pass without
+     * scanning the hierarchy; mutation happens once per tab instance.
+     */
+    private static boolean centeredOk(View bar) {
+        if (!(bar instanceof ViewGroup) || ((ViewGroup) bar).getChildCount() == 0) return true;
+        View menu = ((ViewGroup) bar).getChildAt(0);
+        if (menu instanceof LinearLayout
+                && (((LinearLayout) menu).getGravity() & Gravity.VERTICAL_GRAVITY_MASK)
+                        != Gravity.CENTER_VERTICAL) return false;
+        if (!(menu instanceof ViewGroup)) return true;
+        ViewGroup items = (ViewGroup) menu;
+        for (int i = 0; i < items.getChildCount(); i++) {
+            View item = items.getChildAt(i);
+            if (item instanceof LinearLayout
+                    && (((LinearLayout) item).getGravity() & Gravity.VERTICAL_GRAVITY_MASK)
+                            != Gravity.CENTER_VERTICAL) return false;
+            if (item instanceof ViewGroup) {
+                ViewGroup inner = (ViewGroup) item;
+                for (int j = 0; j < inner.getChildCount(); j++) {
+                    View child = inner.getChildAt(j);
+                    if (child instanceof TextView && child.getVisibility() == View.VISIBLE
+                            && ((TextView) child).getText() != null
+                            && matchLabel(((TextView) child).getText().toString()) != null) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private static void ensureCentered(View bar) {
+        if (!(bar instanceof ViewGroup) || ((ViewGroup) bar).getChildCount() == 0) return;
+        View menu = ((ViewGroup) bar).getChildAt(0);
+        if (menu instanceof LinearLayout) {
+            ((LinearLayout) menu).setGravity(Gravity.CENTER_VERTICAL);
+        }
+        ViewGroup.LayoutParams mlp = menu.getLayoutParams();
+        if (mlp != null && mlp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+            mlp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            menu.setLayoutParams(mlp);
+        }
+        if (!(menu instanceof ViewGroup)) return;
+        ViewGroup items = (ViewGroup) menu;
+        for (int i = 0; i < items.getChildCount(); i++) {
+            View item = items.getChildAt(i);
+            if (item instanceof LinearLayout) {
+                ((LinearLayout) item).setGravity(Gravity.CENTER);
+            }
+            if (item.getPaddingTop() != 0 || item.getPaddingBottom() != 0) {
+                item.setPadding(item.getPaddingLeft(), 0, item.getPaddingRight(), 0);
+            }
+            if (!(item instanceof ViewGroup)) continue;
+            ViewGroup inner = (ViewGroup) item;
+            for (int j = 0; j < inner.getChildCount(); j++) {
+                View child = inner.getChildAt(j);
+                // Label space reserved below the icon is what pushed
+                // Mail-tab icons to the top; labels are not shown.
+                if (child instanceof TextView && ((TextView) child).getText() != null
+                        && matchLabel(((TextView) child).getText().toString()) != null) {
+                    child.setVisibility(View.GONE);
+                }
+                ViewGroup.LayoutParams clp = child.getLayoutParams();
+                if (clp instanceof MarginLayoutParams) {
+                    MarginLayoutParams m = (MarginLayoutParams) clp;
+                    if (m.topMargin != 0 || m.bottomMargin != 0) {
+                        m.topMargin = 0;
+                        m.bottomMargin = 0;
+                        child.setLayoutParams(m);
+                    }
+                }
+            }
+        }
+    }
+
     /** Floating pill on the real bar View: margins, rounded, translucent. */
     private static void styleBar(Activity activity, View bar) {
         boolean night = isNight(activity);
@@ -596,9 +685,10 @@ public final class GlassBar {
         // height are in place for this theme, touch nothing at all.
         ViewGroup.LayoutParams currentLp = bar.getLayoutParams();
         boolean marginsOk = !(currentLp instanceof MarginLayoutParams)
-                || (((MarginLayoutParams) currentLp).leftMargin == dp(activity, 44)
-                && ((MarginLayoutParams) currentLp).rightMargin == dp(activity, 44)
+                || (((MarginLayoutParams) currentLp).leftMargin == dp(activity, 72)
+                && ((MarginLayoutParams) currentLp).rightMargin == dp(activity, 72)
                 && ((MarginLayoutParams) currentLp).bottomMargin == dp(activity, 12));
+        ensureCentered(bar);
         if (Boolean.TRUE.equals(STYLED.get(bar))
                 && Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))
                 && bar.getBackground() == OUR_BG.get(bar)
@@ -674,11 +764,11 @@ public final class GlassBar {
         if (lp instanceof MarginLayoutParams) {
             MarginLayoutParams mlp = (MarginLayoutParams) lp;
             // Narrower Telegram-like capsule, centred.
-            if (mlp.leftMargin != dp(activity, 44)
-                    || mlp.rightMargin != dp(activity, 44)
+            if (mlp.leftMargin != dp(activity, 72)
+                    || mlp.rightMargin != dp(activity, 72)
                     || mlp.bottomMargin != dp(activity, 12)) {
-                mlp.leftMargin = dp(activity, 44);
-                mlp.rightMargin = dp(activity, 44);
+                mlp.leftMargin = dp(activity, 72);
+                mlp.rightMargin = dp(activity, 72);
                 mlp.bottomMargin = dp(activity, 12);
                 lpChanged = true;
             }
@@ -689,9 +779,9 @@ public final class GlassBar {
             // still floats instead of staying stock full-width (Maps light).
             int rootW = activity.getWindow().getDecorView().getWidth();
             if (rootW > 0) {
-                lp.width = rootW - dp(activity, 88);
+                lp.width = rootW - dp(activity, 144);
                 bar.setLayoutParams(lp);
-                bar.setTranslationX(dp(activity, 44));
+                bar.setTranslationX(dp(activity, 72));
             }
             bar.setTranslationY(-dp(activity, 10));
         }
