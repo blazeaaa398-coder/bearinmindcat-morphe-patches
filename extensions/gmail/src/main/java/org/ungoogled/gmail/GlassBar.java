@@ -164,8 +164,12 @@ public final class GlassBar {
     // app switch back). So state resets only in onCreated, never in
     // onStarted, and stopping cancels any pending restore for good.
     private static void onCreated(Activity a) {
-        if (isLauncherOpen(a)) { resetAllInboxes(a); showCover(a); }
-        else AI_DONE.put(a, Boolean.TRUE);
+        // Rollback 1.0.24 (device verdict dump gmail_7 attempts=32
+        // realClicks=3): auto All inboxes made Gmail open in ~4s and
+        // still needed a manual tap. Back to the fast state Бос
+        // approved: app opens immediately, no cover, no delay, no
+        // drawer clicks; he selects All inboxes himself.
+        AI_DONE.put(a, Boolean.TRUE);
     }
     private static void onStarted(Activity a) { WAS_STOPPED.remove(a); if (!allInboxesPending(a)) removeCover(a); }
     private static void onStopped(Activity a) {
@@ -256,11 +260,10 @@ public final class GlassBar {
         } catch (Throwable ignored) {}
     }
     private static boolean allInboxesPending(Activity a) {
-        return isLauncherOpen(a) && !Boolean.TRUE.equals(AI_DONE.get(a));
+        return false; // auto restore removed in 1.0.24, see onCreated
     }
 
     private static void schedule(Activity activity) {
-        showCover(activity);
         Handler handler = new Handler(Looper.getMainLooper());
         for (long delay : new long[]{0, 100, 250, 500, 900, 1400, 2200, 3500}) {
             handler.postDelayed(() -> apply(activity), delay);
@@ -361,7 +364,7 @@ public final class GlassBar {
 
         List<View> all = new ArrayList<>();
         collect(decor, all, 0);
-        restoreAllInboxes(activity, all);
+        // restoreAllInboxes removed in 1.0.24: manual All inboxes, fast open
 
         StringBuilder dump = new StringBuilder();
         dump.append("glass-bar-dump v1 activity=").append(activity.getClass().getName())
