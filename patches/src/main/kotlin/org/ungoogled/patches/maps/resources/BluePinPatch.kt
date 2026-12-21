@@ -119,8 +119,8 @@ private val SVG_COLOURS = mapOf("#EA4335" to "#1967D2", "#FBBC04" to "#669DF6", 
 @Suppress("unused")
 val bluePinPatch = resourcePatch(
     name = "Blue pin",
-    description = "Chromium-coloured flat map pin on every in-app product logo and the search bar's leading icon.",
-    default = true,
+    description = "Chromium-coloured flat map pin on every in-app product logo and the search bar's leading icon. Off by default in BOS: the latest original Google pin stays, white by day and black by night.",
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
 

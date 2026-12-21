@@ -162,7 +162,20 @@ public final class GlassBar {
         // hierarchy, restyle, or rewrite the dump on layout passes;
         // Gmail/Maps native hide/show translation runs untouched.
         View styledBar = STYLED_BAR.get(activity);
+        // Maps resets layout params on tab/theme change (dump 1.0.11
+        // night: bottom_nav full width [0,2114,1080,2354], no margins).
+        // Fast path only while capsule margins/height are still intact;
+        // otherwise fall through and re-apply them.
+        boolean capsuleIntact = false;
+        if (styledBar != null) {
+            ViewGroup.LayoutParams lp = styledBar.getLayoutParams();
+            capsuleIntact = !(lp instanceof MarginLayoutParams)
+                    || (((MarginLayoutParams) lp).leftMargin == dp(activity, 44)
+                    && ((MarginLayoutParams) lp).rightMargin == dp(activity, 44)
+                    && ((MarginLayoutParams) lp).bottomMargin == dp(activity, 12));
+        }
         if (!nightChanged && styledBar != null && styledBar.getParent() != null
+                && capsuleIntact
                 && styledBar.getBackground() == OUR_BG.get(styledBar)
                 && Boolean.valueOf(night).equals(STYLED_NIGHT.get(styledBar))) {
             return;
@@ -550,14 +563,14 @@ public final class GlassBar {
             }
         }
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
-        if (lp != null && bar.getHeight() > dp(activity, 64)) lp.height = dp(activity, 62);
+        if (lp != null && lp.height != dp(activity, 62)) lp.height = dp(activity, 62);
         if (lp instanceof MarginLayoutParams) {
             MarginLayoutParams mlp = (MarginLayoutParams) lp;
             // Narrower Telegram-like capsule, centred.
             if (mlp.leftMargin != dp(activity, 44)
                     || mlp.rightMargin != dp(activity, 44)
                     || mlp.bottomMargin != dp(activity, 12)
-                    || (bar.getHeight() > dp(activity, 64) && mlp.height != dp(activity, 62))) {
+                    || mlp.height != dp(activity, 62)) {
                 mlp.leftMargin = dp(activity, 44);
                 mlp.rightMargin = dp(activity, 44);
                 mlp.bottomMargin = dp(activity, 12);
