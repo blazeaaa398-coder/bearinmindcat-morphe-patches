@@ -52,14 +52,14 @@ val mapsGlassBarPatch = bytecodePatch(
 }
 
 /**
- * Diagnostic dump for the glass bar, off by default: rewrites the extension's
+ * Diagnostic dump for the glass bar, on by default: rewrites the extension's
  * dumpPatched() marker to true, so the bottom-area view hierarchy is written
- * to maps-glass-dump.txt in the app's external files folder. Local file only.
+ * to Downloads/maps-glass-dump.txt via MediaStore (no new permission), with a copy in the app's external files folder. Local file only.
  */
 @Suppress("unused")
 val mapsGlassBarDiagnosticDumpPatch = bytecodePatch(
     name = "Glass bar diagnostic dump",
-    description = "Writes maps-glass-dump.txt to the app's external files folder with " +
+    description = "Writes maps-glass-dump.txt to the Downloads folder with " +
         "the bottom bar hierarchy, so a failed glass bar can be fixed from evidence. " +
         "Local file only, nothing is sent anywhere.",
     default = true,
