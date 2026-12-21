@@ -117,6 +117,7 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, View> AI_COVER = new WeakHashMap<>();
     private static final WeakHashMap<Activity, java.util.List<WeakReference<View>>> AI_HIDDEN_CONTENT = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Long> AI_COVER_AT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> AI_FINISHING = new WeakHashMap<>();
     /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
     private static final StringBuilder SCROLL_LOG = new StringBuilder();
     private static String lastScrollLine = "";
@@ -155,7 +156,7 @@ public final class GlassBar {
         } catch (Throwable ignored) { return false; }
     }
     private static void resetAllInboxes(Activity a) {
-        AI_DONE.remove(a); AI_ATTEMPTS.remove(a); AI_LAST_TRY.remove(a); AI_DRAWER.remove(a); AI_CLICK_AT.remove(a); AI_REAL_CLICKS.remove(a); AI_LIST_SIG.remove(a); AI_DRAWER_AT.remove(a);
+        AI_DONE.remove(a); AI_ATTEMPTS.remove(a); AI_LAST_TRY.remove(a); AI_DRAWER.remove(a); AI_CLICK_AT.remove(a); AI_REAL_CLICKS.remove(a); AI_LIST_SIG.remove(a); AI_DRAWER_AT.remove(a); AI_FINISHING.remove(a);
     }
     // Cold launcher load only. Returning from recents or switching
     // back into Gmail must never reopen the drawer or re-run restore
@@ -225,7 +226,7 @@ public final class GlassBar {
                     restoreDrawerVisibility();
                     removeCover(a);
                 }
-            }, 2500);
+            }, 4000);
         } catch (Throwable ignored) {}
     }
     /** Restore content alpha unconditionally: every view we hid,
@@ -261,7 +262,7 @@ public final class GlassBar {
     private static void schedule(Activity activity) {
         showCover(activity);
         Handler handler = new Handler(Looper.getMainLooper());
-        for (long delay : new long[]{0, 300, 800, 1600, 3000, 5000}) {
+        for (long delay : new long[]{0, 100, 250, 500, 900, 1400, 2200, 3500}) {
             handler.postDelayed(() -> apply(activity), delay);
         }
         try {
@@ -305,7 +306,7 @@ public final class GlassBar {
             if (!allInboxesPending(activity)) {
                 if (AI_COVER.containsKey(activity) || AI_HIDDEN_CONTENT.containsKey(activity)) removeCover(activity);
                 else restoreContentAlpha(activity);
-            } else if (coverAt != null && System.currentTimeMillis() - coverAt > 2500) {
+            } else if (coverAt != null && System.currentTimeMillis() - coverAt > 4000) {
                 AI_DONE.put(activity, Boolean.TRUE);
                 restoreDrawerVisibility();
                 removeCover(activity);
@@ -333,14 +334,14 @@ public final class GlassBar {
                     || now - LAST_DUMP_AT.get(activity) >= 2000);
             if (!allInboxesPending(activity) && !dumpDue) return;
             Long last = LAST_APPLY.get(activity);
-            if (!dumpDue && last != null && now - last < 300) return;
+            if (!dumpDue && last != null && now - last < (allInboxesPending(activity) ? 100 : 300)) return;
         } else if (styledBar == null && !nightChanged) {
             // No bar styled yet: throttle full hierarchy scans only.
             // A styled-but-broken bar (Gmail recreates hub_tabs_nav per
             // tab, Maps resets bottom_nav params) re-styles immediately
             // on this layout pass, never inside a throttle window.
             Long last = LAST_APPLY.get(activity);
-            if (last != null && now - last < 400) return;
+            if (last != null && now - last < (allInboxesPending(activity) ? 100 : 400)) return;
         }
         LAST_APPLY.put(activity, now);
         applying = true;
@@ -604,6 +605,32 @@ public final class GlassBar {
         }
         return rows == 0 ? 0 : h;
     }
+    /** Drawer fully off-screen: every drawer label container ends at
+     *  or left of x=0. drawerOpen() alone flips false mid-animation,
+     *  and removing the cover then flashed the closing drawer
+     *  (1.0.22 video). Cover stays until this is true plus a settle. */
+    private static boolean drawerFullyClosed(List<View> all) {
+        for (View v : all) {
+            if (!idName(v).contains("hub_drawer_label_container")) continue;
+            int[] l = new int[2]; v.getLocationOnScreen(l);
+            if (l[0] + v.getWidth() > 0) return false;
+        }
+        return true;
+    }
+    private static void finishRestore(Activity activity) {
+        if (Boolean.TRUE.equals(AI_FINISHING.get(activity))) return;
+        AI_FINISHING.put(activity, Boolean.TRUE);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            AI_FINISHING.remove(activity);
+            try {
+                List<View> a2 = new ArrayList<>();
+                collect(activity.getWindow().getDecorView(), a2, 0);
+                if (!drawerFullyClosed(a2)) { closeDrawer(activity, a2); return; }
+                restoreDrawerVisibility(); removeCover(activity);
+                AI_DONE.put(activity, Boolean.TRUE);
+            } catch (Throwable ignored) {}
+        }, 350);
+    }
     private static void restoreAllInboxes(Activity activity, List<View> all) {
         if (Boolean.TRUE.equals(AI_DONE.get(activity))) return;
         try {
@@ -611,7 +638,7 @@ public final class GlassBar {
             showCover(activity);
             long now = System.currentTimeMillis();
             Long lastTry = AI_LAST_TRY.get(activity);
-            if (lastTry != null && now - lastTry < 300) return;
+            if (lastTry != null && now - lastTry < 100) return;
             AI_LAST_TRY.put(activity, now);
             int attempts = AI_ATTEMPTS.get(activity) == null ? 0 : AI_ATTEMPTS.get(activity);
             attempts++; AI_ATTEMPTS.put(activity, attempts);
@@ -636,26 +663,27 @@ public final class GlassBar {
                     if ((rootH == 0 || loc[1] < rootH * 0.35f) && !open) headerAll = true;
                 }
             }
-            if (headerAll && realClicks >= 1 && clickAt != null && now - clickAt > 1200) {
+            if (headerAll && realClicks >= 1 && clickAt != null && now - clickAt > 500) {
                 Integer before = AI_LIST_SIG.get(activity);
                 int sig = listSignature(all);
-                if (sig != 0 && before != null && sig != before) {
-                    restoreDrawerVisibility(); removeCover(activity);
-                    AI_DONE.put(activity, Boolean.TRUE); return;
+                boolean listChanged = sig != 0 && before != null && sig != before;
+                // Real click + All inboxes header + drawer fully closed
+                // is navigation done; waiting for the list signature
+                // alone made Gmail feel slow and Бос clicked manually
+                // (1.0.22 video, dump gmail_6 attempts=5). Cover is
+                // removed only via finishRestore, after full close.
+                if ((listChanged || drawerFullyClosed(all)) && drawerFullyClosed(all)) {
+                    finishRestore(activity); return;
                 }
-                if (realClicks >= 2) { restoreDrawerVisibility(); removeCover(activity); AI_DONE.put(activity, Boolean.TRUE); return; }
-                if (now - clickAt < 2500) return; // give the list time to reload
-                // Header says All inboxes but the list never changed:
-                // fall through and real-click again to force navigation.
-            } else if (clickAt != null && now - clickAt < 1800) {
-                if (open && now - clickAt > 350) closeDrawer(activity, all);
+                if (realClicks >= 2 && drawerFullyClosed(all)) { finishRestore(activity); return; }
+                if (now - clickAt < 1500) return;
+            } else if (clickAt != null && now - clickAt < 900) {
+                if (open && now - clickAt > 150) closeDrawer(activity, all);
                 return;
             }
             if (attempts > 120) {
                 if (open) closeDrawer(activity, all);
-                new Handler(Looper.getMainLooper()).postDelayed(
-                        () -> { restoreDrawerVisibility(); removeCover(activity); }, 500);
-                AI_DONE.put(activity, Boolean.TRUE); return;
+                finishRestore(activity); return;
             }
             if (open && Boolean.TRUE.equals(AI_DRAWER.get(activity))) hideDrawerForRestore(all);
             // Real visible click only. No off-screen accessibility click.
@@ -683,8 +711,8 @@ public final class GlassBar {
                                                 () -> { List<View> a3=new ArrayList<>();
                                                     collect(activity.getWindow().getDecorView(),a3,0);
                                                     if (!drawerOpen(a3)) restoreDrawerVisibility();
-                                                }, 500);
-                                    } catch(Throwable ignored){} }, 400);
+                                                }, 350);
+                                    } catch(Throwable ignored){} }, 200);
                             return;
                         }
                     }
@@ -695,7 +723,7 @@ public final class GlassBar {
             // DrawerLayout directly; no hamburger tap is seen. Throttled
             // so it is not toggled shut again during the animation.
             Long drawerAt = AI_DRAWER_AT.get(activity);
-            if (drawerAt != null && now - drawerAt < 1500) return;
+            if (drawerAt != null && now - drawerAt < 700) return;
             hideDrawerForRestore(all);
             View dl = drawerLayout(all);
             if (dl != null) {
