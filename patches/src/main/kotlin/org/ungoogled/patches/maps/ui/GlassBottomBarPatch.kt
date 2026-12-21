@@ -155,6 +155,37 @@ val mapsdayNightIconPatch = resourcePatch(
                         (if (monochrome != null) "    " + monochrome + "\n" else "") +
                         "</adaptive-icon>\n",
                 )
+                // Belt and braces (Maps stayed white at night in 1.0.9
+                // while Gmail went black): also write the night icon
+                // into every anydpi qualifier combo the app ships
+                // (night-anydpi-v26, night-anydpi-v33, ...), and a
+                // night override of the stock background resource
+                // itself, so whichever resource the launcher resolves
+                // at night, its background is black. Day untouched.
+                val nightIcon = java.io.File(res, "$nightDir/$name.xml").readText()
+                for (dir in dirs) {
+                    if (!dir.name.contains("anydpi")) continue
+                    val combo = type + "-night-" + dir.name.removePrefix("$type-")
+                    if (combo == nightDir) continue
+                    java.io.File(res, combo).mkdirs()
+                    java.io.File(res, "$combo/$name.xml").writeText(nightIcon)
+                }
+                val bgRef = Regex(
+                    "<background\\b[^>]*android:drawable=\"@(mipmap|drawable)/([^\"]+)\"",
+                ).find(text)
+                if (bgRef != null) {
+                    val bgType = bgRef.groupValues[1]
+                    val bgName = bgRef.groupValues[2]
+                    for (dirName in listOf("$bgType-night", "$bgType-night-anydpi")) {
+                        java.io.File(res, dirName).mkdirs()
+                        java.io.File(res, "$dirName/$bgName.xml").writeText(
+                            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+                                "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
+                                "android:shape=\"rectangle\">\n" +
+                                "    <solid android:color=\"#000000\" />\n</shape>\n",
+                        )
+                    }
+                }
                 done++
             }
             if (done == 0) background.delete()
