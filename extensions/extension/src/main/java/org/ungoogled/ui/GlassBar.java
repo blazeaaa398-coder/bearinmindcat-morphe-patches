@@ -69,7 +69,7 @@ import java.util.WeakHashMap;
  */
 public final class GlassBar {
     private static final String OVERLAY_TAG = "bos.glass.capsule";
-    private static final String[] LABELS = {"explore", "saved", "contribute", "add", "you", "огляд", "збережено", "додати", "обзор", "сохранено", "добавить", "ви", "вы"};
+    private static final String[] LABELS = {"explore", "saved", "contribute", "add", "you", "trips", "updates", "notifications", "go", "nearby", "commute", "огляд", "збережено", "додати", "обзор", "сохранено", "добавить", "ви", "вы"};
     private static final String DUMP_FILE = "maps-glass-dump.txt";
     private static final WeakHashMap<Activity, Boolean> LISTENING = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Long> LAST_APPLY = new WeakHashMap<>();
@@ -90,6 +90,10 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Boolean> SHOWN = new WeakHashMap<>();
     private static final StringBuilder SCROLL_LOG = new StringBuilder();
     private static String lastScrollLine = "";
+    private static final WeakHashMap<Activity, Long> LAST_REST = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, View> STYLED_BAR = new WeakHashMap<>();
+    private static final WeakHashMap<View, android.graphics.drawable.Drawable> OUR_BG =
+            new WeakHashMap<>();
     private static boolean installed;
     private static boolean applying;
     private static final List<Rect> ITEMS = new ArrayList<>();
@@ -287,6 +291,14 @@ public final class GlassBar {
             }
         }
 
+        if (!applied && FIXED.get(activity) != null && findOverlay(decor) != null) {
+            // Tab switch / transient screen: keep the fixed capsule in
+            // place instead of removing and reinstalling it (the Maps
+            // disappear/reappear on tab switching). Visibility is
+            // governed by trackBar's at-rest signal with a grace period.
+            dump.append("applied=kept-fixed-capsule (transient no-bar pass)\n");
+            applied = true;
+        }
         if (!applied) {
             removeOverlay(decor);
             dump.append("applied=none reason=no bottom bar found (graceful no-op)\n");
@@ -327,7 +339,7 @@ public final class GlassBar {
             if (parent != null) {
                 Rect pb = new Rect();
                 parent.getBoundsInScreen(pb);
-                if (pb.height() >= dp(activity, 40) && pb.height() <= dp(activity, 96)
+                if (pb.height() >= dp(activity, 40) && pb.height() <= dp(activity, 110)
                         && pb.width() >= bounds.width() && pb.bottom > rootH / 2) {
                     bounds = pb;
                 }
@@ -432,6 +444,8 @@ public final class GlassBar {
         bg.setStroke(Math.max(1, dp(activity, 1)),
                 night ? Color.argb(80, 255, 255, 255) : Color.argb(130, 80, 95, 120));
         bar.setBackground(bg);
+        OUR_BG.put(bar, bg);
+        STYLED_BAR.put(activity, bar);
         bar.setElevation(dp(activity, 8));
         bar.setClipToOutline(true);
 
@@ -684,7 +698,18 @@ public final class GlassBar {
         try {
             View decor = activity.getWindow().getDecorView();
             CapsuleOverlay overlay = findOverlay(decor);
-            if (overlay == null) return;
+            if (overlay == null) {
+                // Real-view bar path: the app resets the bar background
+                // on tab/theme switches (Maps dark stock-bar flash).
+                // Re-assert our capsule background pre-draw, same frame,
+                // so the stock bar never reaches the screen.
+                View bar = STYLED_BAR.get(activity);
+                if (bar != null && bar.getBackground() != OUR_BG.get(bar)) {
+                    styleBar(activity, bar);
+                    logScroll("styled bar background re-asserted (app had reset it)");
+                }
+                return;
+            }
             int rootH = decor.getHeight();
             int rootW = decor.getWidth();
             if (rootH == 0 || rootW == 0) return;
@@ -709,6 +734,8 @@ public final class GlassBar {
             boolean atRest = sane
                     && Math.abs(union.centerY() - fixed[8]) <= dp(activity, 10);
             if (atRest) {
+                LAST_REST.put(activity, System.currentTimeMillis());
+                configureFixed(activity, overlay, fixed);
                 if (!SELECTED.isEmpty()
                         && Math.abs(SELECTED.centerY() - fixed[8]) <= dp(activity, 10)
                         && SELECTED.centerX() >= fixed[0]
@@ -718,6 +745,14 @@ public final class GlassBar {
                     configureFixed(activity, overlay, fixed);
                 }
                 fadeTo(activity, overlay, true);
+            } else if (found.size() < 2
+                    && LAST_REST.get(activity) != null
+                    && System.currentTimeMillis() - LAST_REST.get(activity) < 800) {
+                // Semantics briefly lost on a tab switch: keep the
+                // capsule up through the transient instead of blinking
+                // out and back. A real hide still fades immediately
+                // because the labels remain present but translated.
+                logScroll("grace: semantics lost briefly, capsule kept");
             } else {
                 // Bar translating/hidden or semantics stale: fade the
                 // fixed capsule out instead of chasing stale bounds.
