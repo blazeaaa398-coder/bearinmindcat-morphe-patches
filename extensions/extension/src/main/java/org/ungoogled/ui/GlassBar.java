@@ -31,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
 /**
@@ -65,8 +66,11 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> LAST_APPLY = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> STYLED = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> LIFTED = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, WeakReference<View>> COMPOSE = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> TRACKING = new WeakHashMap<>();
     private static boolean installed;
     private static boolean applying;
+    private static final List<Rect> ITEMS = new ArrayList<>();
 
     private GlassBar() {
     }
@@ -103,6 +107,19 @@ public final class GlassBar {
                 LISTENING.put(activity, Boolean.TRUE);
                 View decor = activity.getWindow().getDecorView();
                 decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> apply(activity));
+                if (!Boolean.TRUE.equals(TRACKING.get(activity))) {
+                    TRACKING.put(activity, Boolean.TRUE);
+                    // Per-frame tracking: Gmail/Maps translate the Compose
+                    // bar while scrolling (hide/show). The throttled
+                    // layout pass lagged behind that animation, so the
+                    // capsule visibly shifted/snapped after a fast scroll.
+                    // Repositioning in pre-draw, same frame, keeps the
+                    // capsule glued to the real tab bounds.
+                    decor.getViewTreeObserver().addOnPreDrawListener(() -> {
+                        trackBar(activity);
+                        return true;
+                    });
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -146,7 +163,10 @@ public final class GlassBar {
         for (View v : all) {
             if (OVERLAY_TAG.equals(v.getTag())) continue;
             String cls = v.getClass().getName();
-            if (cls.contains("AndroidComposeView")) composeViews.add(v);
+            if (cls.contains("AndroidComposeView")) {
+                composeViews.add(v);
+                COMPOSE.put(activity, new WeakReference<>(v));
+            }
             if (!(v instanceof ViewGroup) || v.getVisibility() != View.VISIBLE) continue;
             int[] loc = new int[2];
             v.getLocationOnScreen(loc);
@@ -208,6 +228,7 @@ public final class GlassBar {
 
         if (!applied) {
             Rect union = new Rect();
+            ITEMS.clear();
             Set<String> found = new HashSet<>();
             for (View compose : composeViews) {
                 AccessibilityNodeInfo root = null;
@@ -222,7 +243,7 @@ public final class GlassBar {
             dump.append("semanticsLabels=").append(found)
                     .append(" union=").append(union.toShortString()).append('\n');
             if (found.size() >= 2 && !union.isEmpty()) {
-                installOverlay(activity, decor, union, rootW, rootH);
+                installOverlay(activity, decor, union, new ArrayList<>(ITEMS), rootW, rootH);
                 int pillH = Math.max(dp(activity, 54),
                         Math.min(dp(activity, 68), union.height() + dp(activity, 8)));
                 dump.append("applied=compose-capsule-overlay union=")
@@ -280,6 +301,7 @@ public final class GlassBar {
             }
             if (bounds.top > rootH / 2 && bounds.height() > 0) {
                 found.add(label);
+                ITEMS.add(new Rect(bounds));
                 if (union.isEmpty()) union.set(bounds);
                 else union.union(bounds);
                 dump.append("semantics label=").append(label)
@@ -352,13 +374,13 @@ public final class GlassBar {
         boolean night = isNight(activity);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                night ? new int[]{Color.argb(250, 66, 66, 78), Color.argb(246, 34, 34, 42)}
-                      : new int[]{Color.argb(252, 252, 253, 255), Color.argb(246, 226, 232, 242)});
+                night ? new int[]{Color.argb(254, 92, 96, 114), Color.argb(252, 40, 42, 54)}
+                      : new int[]{Color.argb(255, 255, 255, 255), Color.argb(252, 208, 220, 236)});
         bg.setShape(GradientDrawable.RECTANGLE);
         float r = Math.max(dp(activity, 28), bar.getHeight() / 2f);
         bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
         bg.setStroke(Math.max(1, dp(activity, 1)),
-                night ? Color.argb(42, 255, 255, 255) : Color.argb(36, 0, 0, 0));
+                night ? Color.argb(140, 255, 255, 255) : Color.argb(110, 70, 90, 120));
         bar.setBackground(bg);
         bar.setElevation(dp(activity, 8));
         bar.setClipToOutline(true);
@@ -388,8 +410,9 @@ public final class GlassBar {
         if (lp != null && bar.getHeight() > dp(activity, 64)) lp.height = dp(activity, 62);
         if (lp instanceof MarginLayoutParams) {
             MarginLayoutParams mlp = (MarginLayoutParams) lp;
-            mlp.leftMargin = dp(activity, 14);
-            mlp.rightMargin = dp(activity, 14);
+            // Narrower Telegram-like capsule, centred.
+            mlp.leftMargin = dp(activity, 44);
+            mlp.rightMargin = dp(activity, 44);
             mlp.bottomMargin = dp(activity, 12);
             bar.setLayoutParams(mlp);
         } else {
@@ -422,44 +445,124 @@ public final class GlassBar {
         }
     }
 
-    private static void installOverlay(Activity activity, View decor, Rect union,
-                                       int rootW, int rootH) {
-        if (!(decor instanceof ViewGroup)) return;
+    /** Pill geometry: centred on the icon centres, narrower than the bar. */
+    private static int[] pillGeometry(Activity activity, Rect union, List<Rect> items,
+                                      int rootW) {
+        int pillH = Math.max(dp(activity, 54),
+                Math.min(dp(activity, 68), union.height() + dp(activity, 8)));
+        int pillTop = union.centerY() - pillH / 2;
+        int first = Integer.MAX_VALUE;
+        int last = Integer.MIN_VALUE;
+        for (Rect item : items) {
+            first = Math.min(first, item.centerX());
+            last = Math.max(last, item.centerX());
+        }
+        int left;
+        int right;
+        if (first == Integer.MAX_VALUE || last <= first) {
+            left = dp(activity, 14);
+            right = rootW - dp(activity, 14);
+        } else {
+            // Telegram-like compact capsule: icon span plus a fixed
+            // shoulder each side, centred on the icons, instead of the
+            // near-full-width bar. Icons themselves are the app's own.
+            int shoulder = dp(activity, 54);
+            left = first - shoulder;
+            right = last + shoulder;
+            int minMargin = dp(activity, 14);
+            if (left < minMargin) { right += minMargin - left; left = minMargin; }
+            if (right > rootW - minMargin) {
+                left -= right - (rootW - minMargin);
+                right = rootW - minMargin;
+            }
+            left = Math.max(minMargin, left);
+        }
+        int stripTop = Math.max(0, Math.min(pillTop, union.top) - dp(activity, 6));
+        return new int[]{left, right, pillTop, pillH, stripTop};
+    }
+
+    private static CapsuleOverlay findOverlay(View decor) {
+        if (!(decor instanceof ViewGroup)) return null;
         ViewGroup root = (ViewGroup) decor;
-        CapsuleOverlay overlay = null;
         for (int i = 0; i < root.getChildCount(); i++) {
             View child = root.getChildAt(i);
             if (OVERLAY_TAG.equals(child.getTag()) && child instanceof CapsuleOverlay) {
-                overlay = (CapsuleOverlay) child;
-                break;
+                return (CapsuleOverlay) child;
             }
         }
-        // Single capsule aligned to the real tab bounds: pill height from
-        // the item height, pill centre exactly on the item centre, so the
-        // icons sit vertically centred (delta 0 by construction). The
-        // overlay strip starts above the original bar so its flat/oval
-        // container outline is fully erased, leaving one capsule only.
-        int pillH = Math.max(dp(activity, 54),
-                Math.min(dp(activity, 68), union.height() + dp(activity, 8)));
-        int centerY = union.centerY();
-        int pillTop = centerY - pillH / 2;
-        int stripTop = Math.max(0, Math.min(pillTop, union.top) - dp(activity, 28));
-        int height = rootH - stripTop;
+        return null;
+    }
+
+    private static void installOverlay(Activity activity, View decor, Rect union,
+                                       List<Rect> items, int rootW, int rootH) {
+        if (!(decor instanceof ViewGroup)) return;
+        ViewGroup root = (ViewGroup) decor;
+        CapsuleOverlay overlay = findOverlay(decor);
         if (overlay == null) {
             overlay = new CapsuleOverlay(activity);
             overlay.setTag(OVERLAY_TAG);
             overlay.setClickable(false);
             overlay.setFocusable(false);
             overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            root.addView(overlay, new FrameLayout.LayoutParams(rootW, height));
+            // Full-screen overlay, geometry only in draw coordinates:
+            // repositioning never changes layout params, so scroll
+            // tracking cannot trigger a relayout shift.
+            root.addView(overlay, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
         }
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(rootW, height);
-        lp.topMargin = stripTop;
-        overlay.setLayoutParams(lp);
-        int ground = themeBackground(activity);
-        overlay.configure(isNight(activity), ground, dp(activity, 14),
-                pillTop - stripTop, pillH);
+        int[] g = pillGeometry(activity, union, items, rootW);
+        overlay.setVisibility(View.VISIBLE);
+        overlay.configure(isNight(activity), themeBackground(activity),
+                g[0], g[1], g[2], g[3], g[4]);
         overlay.bringToFront();
+    }
+
+    /**
+     * Same-frame scroll tracking. Runs in pre-draw; only scans semantics
+     * while a capsule exists. If the bar is translated away/hidden by a
+     * scroll, the capsule follows it or hides with it instead of lagging
+     * behind and snapping on the next throttled layout pass.
+     */
+    private static void trackBar(Activity activity) {
+        try {
+            View decor = activity.getWindow().getDecorView();
+            CapsuleOverlay overlay = findOverlay(decor);
+            if (overlay == null) return;
+            WeakReference<View> ref = COMPOSE.get(activity);
+            View compose = ref != null ? ref.get() : null;
+            if (compose == null) return;
+            int rootH = decor.getHeight();
+            int rootW = decor.getWidth();
+            if (rootH == 0 || rootW == 0) return;
+            Rect union = new Rect();
+            ITEMS.clear();
+            Set<String> found = new HashSet<>();
+            AccessibilityNodeInfo rootNode = null;
+            try {
+                rootNode = compose.createAccessibilityNodeInfo();
+                if (rootNode != null) {
+                    scanSemantics(activity, rootNode, rootH, union, found,
+                            new StringBuilder(), 0);
+                }
+            } finally {
+                if (rootNode != null) rootNode.recycle();
+            }
+            if (found.size() < 2 || union.isEmpty()
+                    || union.centerY() > rootH - dp(activity, 20)) {
+                if (overlay.getVisibility() != View.INVISIBLE) {
+                    overlay.setVisibility(View.INVISIBLE);
+                }
+                return;
+            }
+            int[] g = pillGeometry(activity, union, new ArrayList<>(ITEMS), rootW);
+            if (overlay.getVisibility() != View.VISIBLE) {
+                overlay.setVisibility(View.VISIBLE);
+            }
+            overlay.configure(isNight(activity), themeBackground(activity),
+                    g[0], g[1], g[2], g[3], g[4]);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void removeOverlay(View decor) {
@@ -484,9 +587,11 @@ public final class GlassBar {
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean night;
         private int ground;
-        private int sideMargin;
+        private int pillLeft;
+        private int pillRight;
         private int pillTopOffset;
         private int pillHeight;
+        private int stripTop;
 
         public CapsuleOverlay(Context context) {
             super(context);
@@ -494,13 +599,21 @@ public final class GlassBar {
             strokePaint.setStyle(Paint.Style.STROKE);
         }
 
-        void configure(boolean night, int ground, int sideMargin, int pillTopOffset,
-                       int pillHeight) {
+        void configure(boolean night, int ground, int pillLeft, int pillRight,
+                       int pillTopOffset, int pillHeight, int stripTop) {
+            if (this.night == night && this.ground == ground
+                    && this.pillLeft == pillLeft && this.pillRight == pillRight
+                    && this.pillTopOffset == pillTopOffset
+                    && this.pillHeight == pillHeight && this.stripTop == stripTop) {
+                return;
+            }
             this.night = night;
             this.ground = ground;
-            this.sideMargin = sideMargin;
+            this.pillLeft = pillLeft;
+            this.pillRight = pillRight;
             this.pillTopOffset = pillTopOffset;
             this.pillHeight = pillHeight;
+            this.stripTop = stripTop;
             invalidate();
         }
 
@@ -509,7 +622,7 @@ public final class GlassBar {
             super.onDraw(canvas);
             float w = getWidth();
             float h = getHeight();
-            RectF pill = new RectF(sideMargin, pillTopOffset, w - sideMargin,
+            RectF pill = new RectF(pillLeft, pillTopOffset, pillRight,
                     pillTopOffset + pillHeight);
             float radius = pill.height() / 2f;
 
@@ -519,7 +632,7 @@ public final class GlassBar {
                     : (night ? Color.rgb(19, 19, 20) : Color.rgb(248, 250, 253));
             erasePaint.setColor(erase);
             Path outside = new Path();
-            outside.addRect(0, 0, w, h, Path.Direction.CW);
+            outside.addRect(0, stripTop, w, h, Path.Direction.CW);
             Path pillPath = new Path();
             pillPath.addRoundRect(pill, radius, radius, Path.Direction.CW);
             outside.op(pillPath, Path.Op.DIFFERENCE);
@@ -528,14 +641,14 @@ public final class GlassBar {
             // Deep Telegram-style frost: near-opaque milky gradient so
             // content behind is washed out, not readable through the bar.
             fillPaint.setShader(new LinearGradient(0, pill.top, 0, pill.bottom,
-                    night ? Color.argb(250, 66, 66, 78) : Color.argb(252, 252, 253, 255),
-                    night ? Color.argb(246, 34, 34, 42) : Color.argb(246, 226, 232, 242),
+                    night ? Color.argb(254, 92, 96, 114) : Color.argb(255, 255, 255, 255),
+                    night ? Color.argb(252, 40, 42, 54) : Color.argb(252, 208, 220, 236),
                     Shader.TileMode.CLAMP));
             canvas.drawRoundRect(pill, radius, radius, fillPaint);
             // Frosted top highlight, like Telegram/YouTube glass.
             Paint hi = new Paint(Paint.ANTI_ALIAS_FLAG);
             hi.setShader(new LinearGradient(0, pill.top, 0, pill.top + pill.height() / 2f,
-                    night ? Color.argb(70, 255, 255, 255) : Color.argb(110, 255, 255, 255),
+                    night ? Color.argb(120, 255, 255, 255) : Color.argb(170, 255, 255, 255),
                     Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP));
             canvas.save();
             Path clip = new Path();
@@ -546,8 +659,8 @@ public final class GlassBar {
             canvas.restore();
 
             strokePaint.setStrokeWidth(Math.max(1f, dp(getContext(), 1)));
-            strokePaint.setColor(night ? Color.argb(90, 255, 255, 255)
-                    : Color.argb(80, 0, 0, 0));
+            strokePaint.setColor(night ? Color.argb(140, 255, 255, 255)
+                    : Color.argb(110, 70, 90, 120));
             canvas.drawRoundRect(pill, radius, radius, strokePaint);
         }
     }
