@@ -490,13 +490,13 @@ public final class GlassBar {
         boolean night = isNight(activity);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                night ? new int[]{Color.argb(254, 92, 96, 114), Color.argb(252, 40, 42, 54)}
-                      : new int[]{Color.argb(255, 255, 255, 255), Color.argb(252, 208, 220, 236)});
+                night ? new int[]{Color.argb(252, 58, 60, 72), Color.argb(252, 46, 48, 60)}
+                      : new int[]{Color.argb(252, 244, 246, 250), Color.argb(252, 232, 236, 242)});
         bg.setShape(GradientDrawable.RECTANGLE);
         float r = Math.max(dp(activity, 28), bar.getHeight() / 2f);
         bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
         bg.setStroke(Math.max(1, dp(activity, 1)),
-                night ? Color.argb(140, 255, 255, 255) : Color.argb(110, 70, 90, 120));
+                night ? Color.argb(80, 255, 255, 255) : Color.argb(70, 90, 105, 130));
         bar.setBackground(bg);
         bar.setElevation(dp(activity, 8));
         bar.setClipToOutline(true);
@@ -848,17 +848,17 @@ public final class GlassBar {
             outside.op(pillPath, Path.Op.DIFFERENCE);
             canvas.drawPath(outside, erasePaint);
 
-            // Deep Telegram-style frost: near-opaque milky gradient so
+            // Matte Telegram-style frost: near-opaque flat milky gradient so
             // content behind is washed out, not readable through the bar.
             fillPaint.setShader(new LinearGradient(0, pill.top, 0, pill.bottom,
-                    night ? Color.argb(254, 92, 96, 114) : Color.argb(255, 255, 255, 255),
-                    night ? Color.argb(252, 40, 42, 54) : Color.argb(252, 208, 220, 236),
+                    night ? Color.argb(252, 58, 60, 72) : Color.argb(252, 244, 246, 250),
+                    night ? Color.argb(252, 46, 48, 60) : Color.argb(252, 232, 236, 242),
                     Shader.TileMode.CLAMP));
             canvas.drawRoundRect(pill, radius, radius, fillPaint);
-            // Frosted top highlight, like Telegram/YouTube glass.
+            // Matte frost: only a whisper of top light, no glossy shine.
             Paint hi = new Paint(Paint.ANTI_ALIAS_FLAG);
             hi.setShader(new LinearGradient(0, pill.top, 0, pill.top + pill.height() / 2f,
-                    night ? Color.argb(120, 255, 255, 255) : Color.argb(170, 255, 255, 255),
+                    night ? Color.argb(22, 255, 255, 255) : Color.argb(32, 255, 255, 255),
                     Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP));
             canvas.save();
             Path clip = new Path();
@@ -884,8 +884,8 @@ public final class GlassBar {
             }
 
             strokePaint.setStrokeWidth(Math.max(1f, dp(getContext(), 1)));
-            strokePaint.setColor(night ? Color.argb(140, 255, 255, 255)
-                    : Color.argb(110, 70, 90, 120));
+            strokePaint.setColor(night ? Color.argb(80, 255, 255, 255)
+                    : Color.argb(70, 90, 105, 130));
             canvas.drawRoundRect(pill, radius, radius, strokePaint);
         }
     }
