@@ -286,6 +286,11 @@ public final class GlassBar {
                     .append(',').append(loc[0] + w).append(',').append(top + h).append(']')
                     .append(" children=").append(((ViewGroup) v).getChildCount())
                     .append('\n');
+            // Gmail: style ONLY the real BottomNavigationView
+            // (hub_tabs_nav), never its container. Styling
+            // hub_tabs_nav_container stacked capsule outlines on
+            // nested containers (device dump 2026-12-21, 1.0.13).
+            if (!classMatch) continue;
             if (score > bestScore) {
                 bestScore = score;
                 best = v;
@@ -621,14 +626,7 @@ public final class GlassBar {
         bar.setElevation(dp(activity, 8));
         bar.setClipToOutline(true);
 
-        View parent = bar.getParent() instanceof View ? (View) bar.getParent() : null;
-        for (int i = 0; i < 2 && parent instanceof ViewGroup; i++) {
-            ((ViewGroup) parent).setClipChildren(false);
-            if (parent.getHeight() <= bar.getHeight() + dp(activity, 40)) {
-                parent.setBackgroundColor(Color.TRANSPARENT);
-            }
-            parent = parent.getParent() instanceof View ? (View) parent.getParent() : null;
-        }
+        // Containers untouched: only the bar itself is styled.
         // Compact Telegram/YouTube height: tighter padding, smaller labels.
         // Extra top padding centres the icons vertically in the capsule:
         // device verdict 1.0.11 was icons sitting slightly high.
