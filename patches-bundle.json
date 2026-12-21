@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T13:42:39",
-  "description": "BOS fork v2.10.22 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Gmail and Maps glass capsule is now fixed-anchored at the bottom and only fades with the bar, so it cannot drop below the icons on scroll; diagnostic dump goes to Downloads (local file only). Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.22/patches-2.10.22.mpp",
+  "created_at": "2026-12-21T13:44:15",
+  "description": "BOS fork v2.10.23 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Gmail and Maps glass capsule fixed-anchored at the bottom, fades with the bar instead of dropping on scroll, persists across Maps tab switches and both themes with no stock-bar flash, Maps night icon black background; diagnostic dumps to Downloads (local files only). Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.23/patches-2.10.23.mpp",
   "signature_download_url": "",
-  "version": "2.10.22"
+  "version": "2.10.23"
 }
