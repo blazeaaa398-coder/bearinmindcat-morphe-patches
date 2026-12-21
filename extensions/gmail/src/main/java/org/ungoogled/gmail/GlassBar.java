@@ -107,6 +107,7 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Integer> AI_ATTEMPTS = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Long> AI_LAST_TRY = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> AI_DRAWER = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> AI_CLICK_AT = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> WAS_STOPPED = new WeakHashMap<>();
     /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
     private static final StringBuilder SCROLL_LOG = new StringBuilder();
@@ -146,7 +147,7 @@ public final class GlassBar {
         } catch (Throwable ignored) { return false; }
     }
     private static void resetAllInboxes(Activity a) {
-        AI_DONE.remove(a); AI_ATTEMPTS.remove(a); AI_LAST_TRY.remove(a); AI_DRAWER.remove(a);
+        AI_DONE.remove(a); AI_ATTEMPTS.remove(a); AI_LAST_TRY.remove(a); AI_DRAWER.remove(a); AI_CLICK_AT.remove(a);
     }
     private static void onCreated(Activity a) { if (isLauncherOpen(a)) resetAllInboxes(a); }
     private static void onStarted(Activity a) {
@@ -383,6 +384,29 @@ public final class GlassBar {
             int attempts = AI_ATTEMPTS.get(activity) == null ? 0 : AI_ATTEMPTS.get(activity);
             attempts++;
             AI_ATTEMPTS.put(activity, attempts);
+            // Already showing All inboxes (header near the top, on
+            // screen): done. This is also the verification that a
+            // previous drawer click actually took effect; a click on
+            // the off-screen drawer item returns true but Gmail
+            // ignores it, which is why All inboxes never opened by
+            // itself (device report 2026-12-21, 1.0.15).
+            int rootH = activity.getWindow().getDecorView().getHeight();
+            for (View v : all) {
+                if (v instanceof TextView && ((TextView) v).getText() != null
+                        && isAllInboxes(((TextView) v).getText().toString())
+                        && onScreen(v)) {
+                    int[] loc = new int[2];
+                    v.getLocationOnScreen(loc);
+                    if (rootH == 0 || loc[1] < rootH * 0.35f) {
+                        AI_DONE.put(activity, Boolean.TRUE);
+                        return;
+                    }
+                }
+            }
+            // A click is in flight: give Gmail time to switch and the
+            // header check above to confirm before clicking again.
+            Long clickAt = AI_CLICK_AT.get(activity);
+            if (clickAt != null && now - clickAt < 1800) return;
             // Exact All inboxes first, All mail only as fallback.
             for (int pass = 0; pass < 2; pass++) {
                 for (View v : all) {
@@ -394,13 +418,20 @@ public final class GlassBar {
                             ? (isAllInboxes(text) || isAllInboxes(desc))
                             : (isAllMail(text) || isAllMail(desc));
                     if (!match) continue;
+                    // Only click what is actually on screen. The closed
+                    // drawer's items sit off-screen (x < 0 in dumps);
+                    // clicking them is a silent no-op in Gmail.
+                    if (!onScreen(v)) continue;
                     View target = v;
                     while (target != null && !target.isClickable()
                             && target.getParent() instanceof View) {
                         target = (View) target.getParent();
                     }
                     if (target != null && target.performClick()) {
-                        AI_DONE.put(activity, Boolean.TRUE);
+                        // Not done yet: verified by the header check on
+                        // a later pass, retried if it never appears.
+                        AI_CLICK_AT.put(activity, now);
+                        AI_DRAWER.remove(activity);
                         return;
                     }
                 }
@@ -430,7 +461,7 @@ public final class GlassBar {
                     }
                 }
             }
-            if (attempts > 40) {
+            if (attempts > 80) {
                 // Give up for this load; close the drawer we opened.
                 if (Boolean.TRUE.equals(AI_DRAWER.get(activity))) {
                     for (View v : all) {
@@ -446,6 +477,15 @@ public final class GlassBar {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    private static boolean onScreen(View v) {
+        try {
+            if (!v.isShown() || v.getWidth() == 0 || v.getHeight() == 0) return false;
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            return loc[0] >= 0 && loc[1] >= 0;
+        } catch (Throwable ignored) { return false; }
     }
 
     private static boolean isAllMail(String value) {
@@ -603,6 +643,11 @@ public final class GlassBar {
      * scanning the hierarchy; mutation happens once per tab instance.
      */
     private static boolean centeredOk(View bar) {
+        // Gmail reapplies its bottom window-inset padding to the bar
+        // after styling (device dump 1.0.15: paddingTop=0,
+        // paddingBottom=48), which pushes the menu and icons up in
+        // the capsule. Unequal vertical padding = not centred.
+        if (bar.getPaddingTop() != bar.getPaddingBottom()) return false;
         if (!(bar instanceof ViewGroup) || ((ViewGroup) bar).getChildCount() == 0) return true;
         View menu = ((ViewGroup) bar).getChildAt(0);
         if (menu instanceof LinearLayout
@@ -631,6 +676,13 @@ public final class GlassBar {
     }
 
     private static void ensureCentered(View bar) {
+        // Equalise the bar's own vertical padding so the menu sits in
+        // the middle of the capsule, whatever inset padding Gmail
+        // reapplied. Same total padding, split evenly.
+        if (bar.getPaddingTop() != bar.getPaddingBottom()) {
+            int each = (bar.getPaddingTop() + bar.getPaddingBottom()) / 2;
+            bar.setPadding(bar.getPaddingLeft(), each, bar.getPaddingRight(), each);
+        }
         if (!(bar instanceof ViewGroup) || ((ViewGroup) bar).getChildCount() == 0) return;
         View menu = ((ViewGroup) bar).getChildAt(0);
         if (menu instanceof LinearLayout) {
@@ -716,8 +768,8 @@ public final class GlassBar {
         // Compact Telegram/YouTube height: tighter padding, smaller labels.
         // Extra top padding centres the icons vertically in the capsule:
         // device verdict 1.0.11 was icons sitting slightly high.
-        bar.setPadding(bar.getPaddingLeft(), dp(activity, 8),
-                bar.getPaddingRight(), dp(activity, 2));
+        bar.setPadding(bar.getPaddingLeft(), dp(activity, 5),
+                bar.getPaddingRight(), dp(activity, 5));
         List<View> inner = new ArrayList<>();
         collect(bar, inner, 0);
         for (View child : inner) {
