@@ -263,7 +263,23 @@ public final class GlassBar {
         return false; // auto restore removed in 1.0.24, see onCreated
     }
 
+    /** Ask the display for its highest refresh rate (120Hz on
+     *  Find X9 Pro) so the conversation list can scroll at 120fps.
+     *  Gmail does not request it itself and ColorOS may otherwise
+     *  cap the window at 60Hz. Local window attribute only. */
+    private static void request120Hz(Activity activity) {
+        try {
+            android.view.Window w = activity.getWindow();
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            if (lp.preferredRefreshRate < 120f) {
+                lp.preferredRefreshRate = 120f;
+                w.setAttributes(lp);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static void schedule(Activity activity) {
+        request120Hz(activity);
         Handler handler = new Handler(Looper.getMainLooper());
         for (long delay : new long[]{0, 100, 250, 500, 900, 1400, 2200, 3500}) {
             handler.postDelayed(() -> apply(activity), delay);
@@ -272,7 +288,21 @@ public final class GlassBar {
             if (!Boolean.TRUE.equals(LISTENING.get(activity))) {
                 LISTENING.put(activity, Boolean.TRUE);
                 View decor = activity.getWindow().getDecorView();
-                decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> apply(activity));
+                decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                    // 120fps fast path (1.0.25): global layout fires
+                    // on every scroll frame while the list lays out
+                    // rows. If the capsule is already styled and
+                    // intact and no dump is due, do literally
+                    // nothing: no watchdog findViewById traversal,
+                    // no centred check, no hierarchy scan. A
+                    // recreated/reset bar fails capsuleIntact and
+                    // falls through to the full apply immediately.
+                    View bar = STYLED_BAR.get(activity);
+                    if (!dumpPatched() && bar != null
+                            && capsuleIntact(activity, bar, isNight(activity))
+                            && bar.getPaddingTop() == bar.getPaddingBottom()) return;
+                    apply(activity);
+                });
             }
         } catch (Throwable ignored) {
         }
@@ -307,8 +337,10 @@ public final class GlassBar {
         try {
             Long coverAt = AI_COVER_AT.get(activity);
             if (!allInboxesPending(activity)) {
+                // Only touch alpha if we actually hid something;
+                // restoreContentAlpha traverses for android.R.id.content
+                // and must not run on scroll layout passes (1.0.25).
                 if (AI_COVER.containsKey(activity) || AI_HIDDEN_CONTENT.containsKey(activity)) removeCover(activity);
-                else restoreContentAlpha(activity);
             } else if (coverAt != null && System.currentTimeMillis() - coverAt > 4000) {
                 AI_DONE.put(activity, Boolean.TRUE);
                 restoreDrawerVisibility();
@@ -334,7 +366,7 @@ public final class GlassBar {
             // honest periodic dump refresh; neither may be skipped
             // just because the capsule is already styled.
             boolean dumpDue = dumpPatched() && (LAST_DUMP_AT.get(activity) == null
-                    || now - LAST_DUMP_AT.get(activity) >= 2000);
+                    || now - LAST_DUMP_AT.get(activity) >= 15000);
             if (!allInboxesPending(activity) && !dumpDue) return;
             Long last = LAST_APPLY.get(activity);
             if (!dumpDue && last != null && now - last < (allInboxesPending(activity) ? 100 : 300)) return;
