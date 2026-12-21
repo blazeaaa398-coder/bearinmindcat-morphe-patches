@@ -55,8 +55,10 @@ import java.util.WeakHashMap;
  * Detection is by what the bar is, not what it is called:
  *  1. A BottomNavigationView / NavigationBarView in the bottom region.
  *  2. Any bottom container whose descendants carry at least two tab labels.
- *  3. Compose: tab labels in the semantics (accessibility) tree; a
- *     non-clickable capsule overlay is floated over their union bounds.
+ * Device dumps (2026-12-21) prove Gmail hub_tabs_nav and Maps
+ * bottom_nav are real BottomNavigationViews (composeViews=0), so the
+ * capsule is the real bar itself: margins, background and clip only.
+ * No overlay follows it; native hide/show translation stays untouched.
  * If no bar exists (Gmail without Chat/Meet tabs) this is a graceful no-op.
  *
  * Honest blur limit: true backdrop blur inside another app's view tree has
@@ -74,6 +76,7 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Boolean> LISTENING = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Long> LAST_APPLY = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> STYLED = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> STYLED_NIGHT = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> LIFTED = new WeakHashMap<>();
     private static final WeakHashMap<Activity, java.util.List<WeakReference<View>>> COMPOSE_VIEWS = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Integer> LAST_PILL_TOP = new WeakHashMap<>();
@@ -90,6 +93,7 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Boolean> SHOWN = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Long> LAST_REST = new WeakHashMap<>();
     private static final WeakHashMap<Activity, View> STYLED_BAR = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, String> LAST_DUMP = new WeakHashMap<>();
     private static final WeakHashMap<View, android.graphics.drawable.Drawable> OUR_BG =
             new WeakHashMap<>();
     private static boolean installed;
@@ -137,20 +141,6 @@ public final class GlassBar {
                 LISTENING.put(activity, Boolean.TRUE);
                 View decor = activity.getWindow().getDecorView();
                 decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> apply(activity));
-                if (!Boolean.TRUE.equals(TRACKING.get(activity))) {
-                    TRACKING.put(activity, Boolean.TRUE);
-                    // Per-frame tracking: Gmail/Maps translate the Compose
-                    // bar while scrolling (hide/show). The throttled
-                    // layout pass lagged behind that animation, so the
-                    // capsule visibly shifted/snapped after a fast scroll.
-                    // Repositioning in pre-draw, same frame, keeps the
-                    // capsule glued to the real tab bounds.
-                    decor.getViewTreeObserver().addOnPreDrawListener(() -> {
-                        trackBar(activity);
-                        scheduleSettle(activity);
-                        return true;
-                    });
-                }
             }
         } catch (Throwable ignored) {
         }
@@ -165,6 +155,16 @@ public final class GlassBar {
                 && LAST_NIGHT.get(activity) != night;
         LAST_NIGHT.put(activity, night);
         if (!nightChanged && last != null && now - last < 400) return;
+        // Fast path during scroll: the real bar is already styled for
+        // this theme and the app has not reset it. Do not walk the
+        // hierarchy, restyle, or rewrite the dump on layout passes;
+        // Gmail/Maps native hide/show translation runs untouched.
+        View styledBar = STYLED_BAR.get(activity);
+        if (!nightChanged && styledBar != null && styledBar.getParent() != null
+                && styledBar.getBackground() == OUR_BG.get(styledBar)
+                && Boolean.valueOf(night).equals(STYLED_NIGHT.get(styledBar))) {
+            return;
+        }
         LAST_APPLY.put(activity, now);
         applying = true;
         try {
@@ -254,7 +254,7 @@ public final class GlassBar {
             int[] loc = new int[2];
             best.getLocationOnScreen(loc);
             capsuleTop = loc[1];
-            dump.append("applied=view-pill class=").append(best.getClass().getName())
+            dump.append("applied=direct-view class=").append(best.getClass().getName())
                     .append(" id=").append(idName(best))
                     .append(" bounds=").append(boundsOf(best)).append('\n');
             applied = true;
@@ -264,45 +264,6 @@ public final class GlassBar {
             if (wasStyled) liftFabs(activity, all, capsuleTop, dump);
         }
 
-        if (!applied) {
-            Rect union = new Rect();
-            ITEMS.clear();
-            SELECTED.setEmpty();
-            Set<String> found = new HashSet<>();
-            for (View compose : composeViews) {
-                AccessibilityNodeInfo root = null;
-                try {
-                    root = compose.createAccessibilityNodeInfo();
-                    if (root != null) scanSemantics(activity, root, rootH, union, found, dump, 0);
-                } catch (Throwable ignored) {
-                } finally {
-                    if (root != null) root.recycle();
-                }
-            }
-            dump.append("semanticsLabels=").append(found)
-                    .append(" union=").append(union.toShortString()).append('\n');
-            if (found.size() >= 2 && !union.isEmpty()) {
-                installOverlay(activity, decor, union, new ArrayList<>(ITEMS), rootW, rootH);
-                int pillH = Math.max(dp(activity, 54),
-                        Math.min(dp(activity, 68), union.height() + dp(activity, 8)));
-                dump.append("applied=compose-capsule-overlay union=")
-                        .append(union.toShortString())
-                        .append(" pillH=").append(pillH)
-                        .append(" pillTop=").append(union.centerY() - pillH / 2)
-                        .append(" iconCenterY=").append(union.centerY())
-                        .append(" centerDelta=0").append('\n');
-                applied = true;
-            }
-        }
-
-        if (!applied && FIXED.get(activity) != null && findOverlay(decor) != null) {
-            // Tab switch / transient screen: keep the fixed capsule in
-            // place instead of removing and reinstalling it (the Maps
-            // disappear/reappear on tab switching). Visibility is
-            // governed by trackBar's at-rest signal with a grace period.
-            dump.append("applied=kept-fixed-capsule (transient no-bar pass)\n");
-            applied = true;
-        }
         if (!applied) {
             removeOverlay(decor);
             dump.append("applied=none reason=no bottom bar found (graceful no-op)\n");
@@ -323,7 +284,11 @@ public final class GlassBar {
 
         if (dumpPatched()) {
             dump.append("== scroll geometry log ==\n").append(SCROLL_LOG);
-            writeDump(activity, dump.toString());
+            String dumpText = dump.toString();
+            if (!dumpText.equals(LAST_DUMP.get(activity))) {
+                LAST_DUMP.put(activity, dumpText);
+                writeDump(activity, dumpText);
+            }
         }
     }
 
@@ -520,6 +485,27 @@ public final class GlassBar {
     /** Floating pill on the real bar View: margins, rounded, translucent. */
     private static void styleBar(Activity activity, View bar) {
         boolean night = isNight(activity);
+        // Direct-view restyle must be idempotent. Gmail/Maps own the
+        // hide/show translation of hub_tabs_nav/bottom_nav and its
+        // container; re-setting background, padding or layout params on
+        // every global-layout pass during scroll forced relayouts and
+        // made the real bar jump. Once our background, margins and
+        // height are in place for this theme, touch nothing at all.
+        ViewGroup.LayoutParams currentLp = bar.getLayoutParams();
+        boolean marginsOk = !(currentLp instanceof MarginLayoutParams)
+                || (((MarginLayoutParams) currentLp).leftMargin == dp(activity, 44)
+                && ((MarginLayoutParams) currentLp).rightMargin == dp(activity, 44)
+                && ((MarginLayoutParams) currentLp).bottomMargin == dp(activity, 12));
+        if (Boolean.TRUE.equals(STYLED.get(bar))
+                && Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))
+                && bar.getBackground() == OUR_BG.get(bar)
+                && marginsOk
+                && bar.getPaddingTop() == dp(activity, 2)
+                && bar.getPaddingBottom() == dp(activity, 2)) {
+            STYLED_BAR.put(activity, bar);
+            return;
+        }
+        STYLED_NIGHT.put(bar, night);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 night ? new int[]{Color.argb(205, 58, 60, 72), Color.argb(195, 46, 48, 60)}
@@ -561,10 +547,15 @@ public final class GlassBar {
         if (lp instanceof MarginLayoutParams) {
             MarginLayoutParams mlp = (MarginLayoutParams) lp;
             // Narrower Telegram-like capsule, centred.
-            mlp.leftMargin = dp(activity, 44);
-            mlp.rightMargin = dp(activity, 44);
-            mlp.bottomMargin = dp(activity, 12);
-            bar.setLayoutParams(mlp);
+            if (mlp.leftMargin != dp(activity, 44)
+                    || mlp.rightMargin != dp(activity, 44)
+                    || mlp.bottomMargin != dp(activity, 12)
+                    || (bar.getHeight() > dp(activity, 64) && mlp.height != dp(activity, 62))) {
+                mlp.leftMargin = dp(activity, 44);
+                mlp.rightMargin = dp(activity, 44);
+                mlp.bottomMargin = dp(activity, 12);
+                bar.setLayoutParams(mlp);
+            }
         } else if (lp != null) {
             // No margins available: shrink width and centre so the bar
             // still floats instead of staying stock full-width (Maps light).
