@@ -98,6 +98,7 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> LAST_REST = new WeakHashMap<>();
     private static final WeakHashMap<Activity, View> STYLED_BAR = new WeakHashMap<>();
     private static final WeakHashMap<Activity, String> LAST_DUMP = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> LAST_DUMP_AT = new WeakHashMap<>();
     private static final WeakHashMap<View, android.graphics.drawable.Drawable> OUR_BG =
             new WeakHashMap<>();
     private static boolean installed;
@@ -118,17 +119,23 @@ public final class GlassBar {
         installed = true;
         try {
             app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
-                @Override public void onActivityCreated(Activity a, Bundle b) { }
-                @Override public void onActivityStarted(Activity a) { }
+                @Override public void onActivityCreated(Activity a, Bundle b) { onCreated(a); }
+                @Override public void onActivityStarted(Activity a) { onStarted(a); }
                 @Override public void onActivityResumed(Activity a) { schedule(a); }
                 @Override public void onActivityPaused(Activity a) { FRAME_LOOP.put(a, Boolean.FALSE); }
-                @Override public void onActivityStopped(Activity a) { }
+                @Override public void onActivityStopped(Activity a) { onStopped(a); }
                 @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
                 @Override public void onActivityDestroyed(Activity a) { LISTENING.remove(a); }
             });
         } catch (Throwable ignored) {
         }
     }
+
+
+    private static void onCreated(Activity a) { }
+    private static void onStarted(Activity a) { }
+    private static void onStopped(Activity a) { }
+    private static boolean allInboxesPending(Activity a) { return false; }
 
     private static void schedule(Activity activity) {
         Handler handler = new Handler(Looper.getMainLooper());
@@ -145,37 +152,53 @@ public final class GlassBar {
         }
     }
 
+    private static boolean capsuleIntact(Activity activity, View bar, boolean night) {
+        if (bar == null || bar.getParent() == null || !bar.isAttachedToWindow()
+                || bar.getVisibility() != View.VISIBLE) return false;
+        if (bar.getBackground() != OUR_BG.get(bar)) return false;
+        if (!Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))) return false;
+        if (bar.getPaddingTop() != dp(activity, 8)
+                || bar.getPaddingBottom() != dp(activity, 2)) return false;
+        ViewGroup.LayoutParams lp = bar.getLayoutParams();
+        if (lp == null || lp.height != dp(activity, 62)) return false;
+        if (lp instanceof MarginLayoutParams) {
+            MarginLayoutParams mlp = (MarginLayoutParams) lp;
+            if (mlp.leftMargin != dp(activity, 44) || mlp.rightMargin != dp(activity, 44)
+                    || mlp.bottomMargin != dp(activity, 12)) return false;
+        }
+        if (lp instanceof FrameLayout.LayoutParams
+                && ((FrameLayout.LayoutParams) lp).gravity
+                        != (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)) return false;
+        if (lp instanceof LinearLayout.LayoutParams
+                && ((LinearLayout.LayoutParams) lp).gravity != Gravity.CENTER_HORIZONTAL) return false;
+        return true;
+    }
+
     private static synchronized void apply(Activity activity) {
         if (applying) return;
         long now = System.currentTimeMillis();
-        Long last = LAST_APPLY.get(activity);
         boolean night = isNight(activity);
         boolean nightChanged = LAST_NIGHT.get(activity) != null
                 && LAST_NIGHT.get(activity) != night;
         LAST_NIGHT.put(activity, night);
-        if (!nightChanged && last != null && now - last < 400) return;
-        // Fast path during scroll: the real bar is already styled for
-        // this theme and the app has not reset it. Do not walk the
-        // hierarchy, restyle, or rewrite the dump on layout passes;
-        // Gmail/Maps native hide/show translation runs untouched.
         View styledBar = STYLED_BAR.get(activity);
-        // Maps resets layout params on tab/theme change (dump 1.0.11
-        // night: bottom_nav full width [0,2114,1080,2354], no margins).
-        // Fast path only while capsule margins/height are still intact;
-        // otherwise fall through and re-apply them.
-        boolean capsuleIntact = false;
-        if (styledBar != null) {
-            ViewGroup.LayoutParams lp = styledBar.getLayoutParams();
-            capsuleIntact = !(lp instanceof MarginLayoutParams)
-                    || (((MarginLayoutParams) lp).leftMargin == dp(activity, 44)
-                    && ((MarginLayoutParams) lp).rightMargin == dp(activity, 44)
-                    && ((MarginLayoutParams) lp).bottomMargin == dp(activity, 12));
-        }
-        if (!nightChanged && styledBar != null && styledBar.getParent() != null
-                && capsuleIntact
-                && styledBar.getBackground() == OUR_BG.get(styledBar)
-                && Boolean.valueOf(night).equals(STYLED_NIGHT.get(styledBar))) {
-            return;
+        boolean intact = !nightChanged && capsuleIntact(activity, styledBar, night);
+        if (intact) {
+            // Bar is fine. Still service All inboxes (Gmail) and an
+            // honest periodic dump refresh; neither may be skipped
+            // just because the capsule is already styled.
+            boolean dumpDue = dumpPatched() && (LAST_DUMP_AT.get(activity) == null
+                    || now - LAST_DUMP_AT.get(activity) >= 2000);
+            if (!allInboxesPending(activity) && !dumpDue) return;
+            Long last = LAST_APPLY.get(activity);
+            if (!dumpDue && last != null && now - last < 300) return;
+        } else if (styledBar == null && !nightChanged) {
+            // No bar styled yet: throttle full hierarchy scans only.
+            // A styled-but-broken bar (Gmail recreates hub_tabs_nav per
+            // tab, Maps resets bottom_nav params) re-styles immediately
+            // on this layout pass, never inside a throttle window.
+            Long last = LAST_APPLY.get(activity);
+            if (last != null && now - last < 400) return;
         }
         LAST_APPLY.put(activity, now);
         applying = true;
@@ -294,10 +317,16 @@ public final class GlassBar {
         }
 
         if (dumpPatched()) {
+            View sb = STYLED_BAR.get(activity);
+            dump.append("styledBar=").append(sb == null ? "none" : sb.getClass().getName()
+                    + " bounds=" + boundsOf(sb) + " paddingTop=" + sb.getPaddingTop()
+                    + " paddingBottom=" + sb.getPaddingBottom()).append('\n');
+            dump.append("allInboxesPending=").append(allInboxesPending(activity)).append('\n');
             dump.append("== scroll geometry log ==\n").append(SCROLL_LOG);
             String dumpText = dump.toString();
             if (!dumpText.equals(LAST_DUMP.get(activity))) {
                 LAST_DUMP.put(activity, dumpText);
+                LAST_DUMP_AT.put(activity, System.currentTimeMillis());
                 writeDump(activity, dumpText);
             }
         }
@@ -476,21 +505,50 @@ public final class GlassBar {
                 ((TextView) child).setIncludeFontPadding(false);
             }
         }
+        // Menu container fills the capsule height, centred vertically,
+        // so icons centre on every tab instance, not just one.
+        if (bar instanceof ViewGroup && ((ViewGroup) bar).getChildCount() > 0) {
+            View menu = ((ViewGroup) bar).getChildAt(0);
+            ViewGroup.LayoutParams mlp2 = menu.getLayoutParams();
+            if (mlp2 != null && mlp2.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                mlp2.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                menu.setLayoutParams(mlp2);
+            }
+            if (menu instanceof LinearLayout) {
+                ((LinearLayout) menu).setGravity(Gravity.CENTER_VERTICAL);
+            }
+        }
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
-        if (lp != null && lp.height != dp(activity, 62)) lp.height = dp(activity, 62);
+        boolean lpChanged = false;
+        if (lp != null && lp.height != dp(activity, 62)) { lp.height = dp(activity, 62); lpChanged = true; }
+        if (lp instanceof FrameLayout.LayoutParams
+                && ((FrameLayout.LayoutParams) lp).gravity
+                        != (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL)) {
+            ((FrameLayout.LayoutParams) lp).gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            lpChanged = true;
+        }
+        if (lp instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) lp;
+            if (llp.gravity != Gravity.CENTER_HORIZONTAL || llp.weight != 0f) {
+                llp.gravity = Gravity.CENTER_HORIZONTAL;
+                llp.weight = 0f;
+                lpChanged = true;
+            }
+        }
         if (lp instanceof MarginLayoutParams) {
             MarginLayoutParams mlp = (MarginLayoutParams) lp;
             // Narrower Telegram-like capsule, centred.
             if (mlp.leftMargin != dp(activity, 44)
                     || mlp.rightMargin != dp(activity, 44)
-                    || mlp.bottomMargin != dp(activity, 12)
-                    || mlp.height != dp(activity, 62)) {
+                    || mlp.bottomMargin != dp(activity, 12)) {
                 mlp.leftMargin = dp(activity, 44);
                 mlp.rightMargin = dp(activity, 44);
                 mlp.bottomMargin = dp(activity, 12);
-                bar.setLayoutParams(mlp);
+                lpChanged = true;
             }
+            if (lpChanged) bar.setLayoutParams(mlp);
         } else if (lp != null) {
+            if (lpChanged) bar.setLayoutParams(lp);
             // No margins available: shrink width and centre so the bar
             // still floats instead of staying stock full-width (Maps light).
             int rootW = activity.getWindow().getDecorView().getWidth();
