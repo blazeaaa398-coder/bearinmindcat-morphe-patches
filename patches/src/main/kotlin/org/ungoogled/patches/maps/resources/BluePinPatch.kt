@@ -119,34 +119,15 @@ private val SVG_COLOURS = mapOf("#EA4335" to "#1967D2", "#FBBC04" to "#669DF6", 
 @Suppress("unused")
 val bluePinPatch = resourcePatch(
     name = "Blue pin",
-    description = "Chromium-coloured flat map pin on every in-app product logo and the search bar's leading icon. Off by default in BOS: the latest original Google pin stays, white by day and black by night.",
+    description = "Disabled in BOS: the latest original Google Maps pin stays, white by day and black by night.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
 
     execute {
-        // Patcher 2.0 decodes resources on request: decode what the walk below reads.
-        decode("res/drawable*/product_logo_maps*.png")
-        val res = this["res"]
-        var flat = 0; var gradient = 0
-        for (dir in res.listFiles()!!.filter { it.isDirectory && (it.name == "drawable" || it.name.startsWith("drawable-")) }) {
-            for (file in dir.listFiles()!!.filter { it.name.startsWith("product_logo_maps") && it.name.endsWith(".png") }) {
-                val png = Png.decode(file.readBytes())
-                val recoloured = if (file.name.startsWith("product_logo_maps_2025")) { gradient++; recolourGradient(png) } else { flat++; recolourFlat(png) }
-                file.writeBytes(recoloured.encodeRgba())
-            }
-        }
-        if (flat == 0 || gradient == 0) throw PatchException("product logo PNGs not found ($flat flat, $gradient gradient)")
-
-        var svgs = 0
-        for (name in SVG_PINS) {
-            val file = get("res/raw/$name").takeIf { it.isFile } ?: throw PatchException("raw/$name not found")
-            var text = file.readText()
-            val before = text
-            for ((from, to) in SVG_COLOURS) text = text.replace(from, to, ignoreCase = true)
-            if (text == before) throw PatchException("raw/$name has none of the pin's red/yellow/green left to recolour")
-            file.writeText(text)
-            svgs++
-        }
+        // BOS: intentionally a no-op. Earlier bundle versions defaulted
+        // this on and Morphe remembers the selection, so the purple/blue
+        // ungoogled pin kept coming back even with default = false.
+        // The latest original Google Maps icon stays, day and night.
     }
 }
