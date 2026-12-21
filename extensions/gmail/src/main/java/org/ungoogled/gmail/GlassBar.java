@@ -111,6 +111,8 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Integer> AI_REAL_CLICKS = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Integer> AI_LIST_SIG = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Long> AI_DRAWER_AT = new WeakHashMap<>();
+    private static final WeakHashMap<View, Float> AI_SAVED_ALPHA = new WeakHashMap<>();
+    private static final WeakHashMap<View, Integer> AI_SAVED_SCRIM = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> WAS_STOPPED = new WeakHashMap<>();
     /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
     private static final StringBuilder SCROLL_LOG = new StringBuilder();
@@ -389,6 +391,75 @@ public final class GlassBar {
         for(View v:all){ if(idName(v).contains("hub_drawer_label_container")){int[] l=new int[2];v.getLocationOnScreen(l); if(l[0]>=-40) return true;} }
         return false;
     }
+    private static View drawerLayout(List<View> all){
+        for(View v:all){
+            View cur=v;
+            for(int i=0;i<8 && cur!=null;i++){
+                if(cur.getClass().getName().contains("DrawerLayout")) return cur;
+                cur=cur.getParent() instanceof View?(View)cur.getParent():null;
+            }
+        }
+        return null;
+    }
+    /**
+     * 1.0.18 device verdict: the drawer visibly opened and clicked All
+     * inboxes by itself (dump gmail_38: attempts=7, realClicks=2).
+     * Gmail only honours a real visible-item click for this navigation
+     * (off-screen clicks only mark selection), so the click stays, but
+     * nothing of it may be seen: the drawer child is made fully
+     * transparent and the scrim cleared before opening, opened through
+     * DrawerLayout directly instead of the hamburger, and visibility
+     * is restored after it closes. The user sees the list load
+     * straight into All inboxes.
+     */
+    private static void hideDrawerForRestore(List<View> all){
+        try{
+            View dl=drawerLayout(all);
+            if(dl instanceof ViewGroup){
+                if(!AI_SAVED_SCRIM.containsKey(dl)){
+                    int scrim=0x99000000;
+                    try{
+                        java.lang.reflect.Field f=dl.getClass().getDeclaredField("mScrimColor");
+                        f.setAccessible(true); scrim=f.getInt(dl);
+                    }catch(Throwable ignored){}
+                    AI_SAVED_SCRIM.put(dl,scrim);
+                }
+                try{dl.getClass().getMethod("setScrimColor",int.class).invoke(dl,0);}catch(Throwable ignored){}
+                ViewGroup g=(ViewGroup)dl;
+                for(int i=0;i<g.getChildCount();i++){
+                    View child=g.getChildAt(i);
+                    boolean isDrawer=false;
+                    List<View> sub=new ArrayList<>(); collect(child,sub,0);
+                    for(View s:sub){ if(idName(s).contains("hub_drawer")){isDrawer=true;break;} }
+                    if(!isDrawer){
+                        try{
+                            Object lp=child.getLayoutParams();
+                            int grav=lp.getClass().getField("gravity").getInt(lp);
+                            if((grav&Gravity.START)==Gravity.START||(grav&Gravity.LEFT)==Gravity.LEFT) isDrawer=true;
+                        }catch(Throwable ignored){}
+                    }
+                    if(isDrawer){
+                        if(!AI_SAVED_ALPHA.containsKey(child)) AI_SAVED_ALPHA.put(child,child.getAlpha());
+                        child.setAlpha(0f);
+                    }
+                }
+            }
+        }catch(Throwable ignored){}
+    }
+    private static void restoreDrawerVisibility(){
+        try{
+            for(java.util.Map.Entry<View,Float> e:new ArrayList<>(AI_SAVED_ALPHA.entrySet())){
+                if(e.getKey()!=null) e.getKey().setAlpha(e.getValue());
+            }
+            AI_SAVED_ALPHA.clear();
+            for(java.util.Map.Entry<View,Integer> e:new ArrayList<>(AI_SAVED_SCRIM.entrySet())){
+                if(e.getKey()!=null){
+                    try{e.getKey().getClass().getMethod("setScrimColor",int.class).invoke(e.getKey(),e.getValue());}catch(Throwable ignored){}
+                }
+            }
+            AI_SAVED_SCRIM.clear();
+        }catch(Throwable ignored){}
+    }
     private static void closeDrawer(Activity a,List<View> all){
         for(View v:all){
             View cur=v;
@@ -459,9 +530,10 @@ public final class GlassBar {
                 Integer before = AI_LIST_SIG.get(activity);
                 int sig = listSignature(all);
                 if (sig != 0 && before != null && sig != before) {
+                    restoreDrawerVisibility();
                     AI_DONE.put(activity, Boolean.TRUE); return;
                 }
-                if (realClicks >= 2) { AI_DONE.put(activity, Boolean.TRUE); return; }
+                if (realClicks >= 2) { restoreDrawerVisibility(); AI_DONE.put(activity, Boolean.TRUE); return; }
                 if (now - clickAt < 2500) return; // give the list time to reload
                 // Header says All inboxes but the list never changed:
                 // fall through and real-click again to force navigation.
@@ -471,8 +543,11 @@ public final class GlassBar {
             }
             if (attempts > 120) {
                 if (open) closeDrawer(activity, all);
+                new Handler(Looper.getMainLooper()).postDelayed(
+                        () -> restoreDrawerVisibility(), 500);
                 AI_DONE.put(activity, Boolean.TRUE); return;
             }
+            if (open && Boolean.TRUE.equals(AI_DRAWER.get(activity))) hideDrawerForRestore(all);
             // Real visible click only. No off-screen accessibility click.
             if (open) {
                 for (int pass = 0; pass < 2; pass++) {
@@ -494,6 +569,11 @@ public final class GlassBar {
                                     () -> { try { List<View> a2=new ArrayList<>();
                                         collect(activity.getWindow().getDecorView(),a2,0);
                                         if (drawerOpen(a2)) closeDrawer(activity,a2);
+                                        new Handler(Looper.getMainLooper()).postDelayed(
+                                                () -> { List<View> a3=new ArrayList<>();
+                                                    collect(activity.getWindow().getDecorView(),a3,0);
+                                                    if (!drawerOpen(a3)) restoreDrawerVisibility();
+                                                }, 500);
                                     } catch(Throwable ignored){} }, 400);
                             return;
                         }
@@ -501,10 +581,22 @@ public final class GlassBar {
                 }
                 return;
             }
-            // Open the drawer (throttled so the hamburger is not toggled
-            // shut again during the open animation).
+            // Open the drawer invisibly (alpha 0, no scrim) through
+            // DrawerLayout directly; no hamburger tap is seen. Throttled
+            // so it is not toggled shut again during the animation.
             Long drawerAt = AI_DRAWER_AT.get(activity);
             if (drawerAt != null && now - drawerAt < 1500) return;
+            hideDrawerForRestore(all);
+            View dl = drawerLayout(all);
+            if (dl != null) {
+                try {
+                    dl.getClass().getMethod("openDrawer", int.class)
+                            .invoke(dl, Gravity.START);
+                    AI_DRAWER.put(activity, Boolean.TRUE);
+                    AI_DRAWER_AT.put(activity, now);
+                    return;
+                } catch (Throwable ignored) {}
+            }
             for (View v : all) {
                 String desc = v.getContentDescription() != null
                         ? v.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
