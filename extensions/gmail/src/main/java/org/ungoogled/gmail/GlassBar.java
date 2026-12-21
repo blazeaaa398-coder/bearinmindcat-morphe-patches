@@ -115,6 +115,7 @@ public final class GlassBar {
     private static final WeakHashMap<View, Integer> AI_SAVED_SCRIM = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> WAS_STOPPED = new WeakHashMap<>();
     private static final WeakHashMap<Activity, View> AI_COVER = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, View> AI_HIDDEN_CONTENT = new WeakHashMap<>();
     /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
     private static final StringBuilder SCROLL_LOG = new StringBuilder();
     private static String lastScrollLine = "";
@@ -179,8 +180,23 @@ public final class GlassBar {
             if (!allInboxesPending(a)) return;
             View decor = a.getWindow().getDecorView();
             if (!(decor instanceof ViewGroup)) return;
+            // 1.0.20 device verdict: drawer still visibly opened under
+            // the cover (dump gmail_0: attempts=10, realClicks=2). The
+            // cover is added in onCreated, before Gmail sets its
+            // content, and the Material drawer carries elevation, so
+            // it can draw above a plain sibling cover. Belt and
+            // braces: hide the whole content view (alpha 0; clicks,
+            // layout and on-screen checks are unaffected) and give
+            // the cover maximum elevation/translationZ.
+            View content = decor.findViewById(android.R.id.content);
+            if (content != null && content.getAlpha() != 0f) {
+                AI_HIDDEN_CONTENT.put(a, content);
+                content.setAlpha(0f);
+            }
             View existing = AI_COVER.get(a);
             if (existing != null && existing.getParent() == decor) {
+                existing.setElevation(dp(a, 1000));
+                existing.setTranslationZ(dp(a, 1000));
                 existing.bringToFront(); return;
             }
             FrameLayout cover = new FrameLayout(a);
@@ -189,6 +205,8 @@ public final class GlassBar {
             cover.setBackgroundColor(bg);
             cover.setClickable(true);
             cover.setFocusable(true);
+            cover.setElevation(dp(a, 1000));
+            cover.setTranslationZ(dp(a, 1000));
             ((ViewGroup) decor).addView(cover, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
@@ -206,6 +224,8 @@ public final class GlassBar {
     }
     private static void removeCover(Activity a) {
         try {
+            View hidden = AI_HIDDEN_CONTENT.remove(a);
+            if (hidden != null) hidden.setAlpha(1f);
             View cover = AI_COVER.remove(a);
             if (cover != null && cover.getParent() instanceof ViewGroup) {
                 ((ViewGroup) cover.getParent()).removeView(cover);
