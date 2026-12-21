@@ -497,12 +497,12 @@ public final class GlassBar {
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 night ? new int[]{Color.argb(252, 58, 60, 72), Color.argb(252, 46, 48, 60)}
-                      : new int[]{Color.argb(252, 244, 246, 250), Color.argb(252, 232, 236, 242)});
+                      : new int[]{Color.argb(248, 226, 232, 242), Color.argb(248, 214, 222, 235)});
         bg.setShape(GradientDrawable.RECTANGLE);
         float r = Math.max(dp(activity, 28), bar.getHeight() / 2f);
         bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
         bg.setStroke(Math.max(1, dp(activity, 1)),
-                night ? Color.argb(80, 255, 255, 255) : Color.argb(70, 90, 105, 130));
+                night ? Color.argb(80, 255, 255, 255) : Color.argb(130, 80, 95, 120));
         bar.setBackground(bg);
         bar.setElevation(dp(activity, 8));
         bar.setClipToOutline(true);
@@ -537,7 +537,15 @@ public final class GlassBar {
             mlp.rightMargin = dp(activity, 44);
             mlp.bottomMargin = dp(activity, 12);
             bar.setLayoutParams(mlp);
-        } else {
+        } else if (lp != null) {
+            // No margins available: shrink width and centre so the bar
+            // still floats instead of staying stock full-width (Maps light).
+            int rootW = activity.getWindow().getDecorView().getWidth();
+            if (rootW > 0) {
+                lp.width = rootW - dp(activity, 88);
+                bar.setLayoutParams(lp);
+                bar.setTranslationX(dp(activity, 44));
+            }
             bar.setTranslationY(-dp(activity, 10));
         }
     }
@@ -867,9 +875,14 @@ public final class GlassBar {
             // Matte Telegram-style frost: near-opaque flat milky gradient so
             // content behind is washed out, not readable through the bar.
             fillPaint.setShader(new LinearGradient(0, pill.top, 0, pill.bottom,
-                    night ? Color.argb(252, 58, 60, 72) : Color.argb(252, 244, 246, 250),
-                    night ? Color.argb(252, 46, 48, 60) : Color.argb(252, 232, 236, 242),
+                    night ? Color.argb(252, 58, 60, 72) : Color.argb(248, 226, 232, 242),
+                    night ? Color.argb(252, 46, 48, 60) : Color.argb(248, 214, 222, 235),
                     Shader.TileMode.CLAMP));
+            Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            shadow.setColor(Color.argb(night ? 90 : 70, 30, 40, 60));
+            RectF shadowRect = new RectF(pill.left, pill.top + dp(getContext(), 3),
+                    pill.right, pill.bottom + dp(getContext(), 3));
+            canvas.drawRoundRect(shadowRect, radius, radius, shadow);
             canvas.drawRoundRect(pill, radius, radius, fillPaint);
             // Matte frost: only a whisper of top light, no glossy shine.
             Paint hi = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -901,7 +914,7 @@ public final class GlassBar {
 
             strokePaint.setStrokeWidth(Math.max(1f, dp(getContext(), 1)));
             strokePaint.setColor(night ? Color.argb(80, 255, 255, 255)
-                    : Color.argb(70, 90, 105, 130));
+                    : Color.argb(130, 80, 95, 120));
             canvas.drawRoundRect(pill, radius, radius, strokePaint);
         }
     }
