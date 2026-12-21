@@ -1,6 +1,12 @@
 package org.ungoogled.ui;
 
 import android.app.Activity;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.app.Application;
 import android.content.Context;
 import android.content.res.Configuration;
@@ -27,6 +33,8 @@ import android.widget.TextView;
 
 import java.io.File;
 import java.io.FileWriter;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -74,6 +82,14 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> SETTLE_TOKEN = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> TRACKING = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> LAST_NIGHT = new WeakHashMap<>();
+    /** Fixed capsule geometry per activity: measured once at rest, never
+     *  follows live semantics bounds during scroll (they lag/stale). */
+    private static final WeakHashMap<Activity, int[]> FIXED = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, int[]> PENDING = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> PENDING_AT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> SHOWN = new WeakHashMap<>();
+    private static final StringBuilder SCROLL_LOG = new StringBuilder();
+    private static String lastScrollLine = "";
     private static boolean installed;
     private static boolean applying;
     private static final List<Rect> ITEMS = new ArrayList<>();
@@ -289,7 +305,10 @@ public final class GlassBar {
             }
         }
 
-        if (dumpPatched()) writeDump(activity, dump.toString());
+        if (dumpPatched()) {
+            dump.append("== scroll geometry log ==\n").append(SCROLL_LOG);
+            writeDump(activity, dump.toString());
+        }
     }
 
     private static void scanSemantics(Activity activity, AccessibilityNodeInfo node, int rootH, Rect union,
@@ -550,93 +569,168 @@ public final class GlassBar {
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
         }
-        int[] g = pillGeometry(activity, union, items, rootW);
+        int[] fixed = FIXED.get(activity);
+        if (fixed != null && (fixed[6] != rootW || fixed[7] != rootH)) {
+            FIXED.remove(activity);
+            fixed = null;
+        }
+        if (fixed == null) {
+            // First measure only from sane at-rest bounds; a translated
+            // (mid-hide) sample must never become the anchor.
+            if (!saneRest(activity, union, rootW, rootH)) {
+                overlay.setAlpha(0f);
+                logScroll("install rejected insane union=" + union.toShortString());
+                return;
+            }
+            fixed = makeFixed(activity, union, items, rootW, rootH);
+            FIXED.put(activity, fixed);
+            logScroll("fixed anchored left=" + fixed[0] + " right=" + fixed[1]
+                    + " top=" + fixed[2] + " height=" + fixed[3]
+                    + " centerY=" + fixed[8]);
+        }
         overlay.setVisibility(View.VISIBLE);
-        overlay.configure(isNight(activity), themeBackground(activity),
-                g[0], g[1], g[2], g[3], g[4], new Rect(SELECTED));
+        overlay.setAlpha(Boolean.FALSE.equals(SHOWN.get(activity)) ? 0f : 1f);
+        configureFixed(activity, overlay, fixed);
         overlay.bringToFront();
     }
 
     /**
-     * Same-frame scroll tracking, v2. Root causes of the remaining slip
-     * after 1.0.7, from the device screenshots (capsule dropped ~35dp
-     * below the icons, double outline, light and dark):
-     *  1. Tracking scanned only ONE ComposeView, the last one found in
-     *     the hierarchy. Gmail hosts several ComposeViews (list, search,
-     *     drawer, bar); when the stored one was not the bar's, semantics
-     *     came back empty and the capsule kept its last translated
-     *     geometry forever. Now every ComposeView is scanned and merged.
-     *  2. Pre-draw tracking stops when frames stop. The final settle of
-     *     the hide/show translate could land after the last pre-draw,
-     *     leaving stale geometry on screen. Now movement starts a
-     *     Choreographer loop (callbacks run before draw traversal, so
-     *     invalidate lands in the same frame) that follows for 1.2s
-     *     after the last movement, plus a debounced settle check.
-     *  3. The hide threshold hid the capsule while icons were still
-     *     visible; now it follows until the tab tops leave the screen.
+     * Fixed-anchor scroll handling, v3. Root cause of the slip that
+     * survived 1.0.6-1.0.9 (video 2026-12-21: after scroll up then down
+     * the capsule sat dropped below the icons, wide, double light+dark
+     * outline, icons at its top edge): the overlay geometry was copied
+     * per frame from Compose semantics (accessibility) bounds, and those
+     * bounds lag / go stale while Gmail translates the bar on scroll.
+     * Following them can therefore draw the capsule where the bar was,
+     * not where it is. No amount of faster following fixes stale input.
+     *
+     * New approach: the capsule is anchored FIXED at the bottom. Its
+     * geometry is measured once from sane at-rest bounds (near the
+     * bottom, expected height) and never moves during scroll. Live
+     * semantics are used only as a visibility signal: bar at rest near
+     * the anchor -> fade in; bar translated away / semantics lost ->
+     * fade out fast at the same fixed place. A dropped, wide or double
+     * capsule state is impossible by construction: geometry changes
+     * only on a debounced settle re-measure where two sane samples
+     * 300ms+ apart agree. Selected highlight updates only at rest.
      */
+    private static boolean saneRest(Activity activity, Rect union, int rootW, int rootH) {
+        return union != null && !union.isEmpty()
+                && union.height() >= dp(activity, 36)
+                && union.height() <= dp(activity, 100)
+                && union.width() >= dp(activity, 80)
+                && union.width() <= rootW
+                && union.top >= rootH - dp(activity, 200)
+                && union.bottom >= rootH - dp(activity, 130)
+                && union.bottom <= rootH + dp(activity, 6);
+    }
+
+    private static int[] makeFixed(Activity activity, Rect union, List<Rect> items,
+                                   int rootW, int rootH) {
+        int[] g = pillGeometry(activity, union, items, rootW);
+        int selCenter = SELECTED.isEmpty() ? -1 : SELECTED.centerX();
+        return new int[]{g[0], g[1], g[2], g[3], g[4], selCenter, rootW, rootH,
+                union.centerY()};
+    }
+
+    private static void configureFixed(Activity activity, CapsuleOverlay overlay,
+                                       int[] fixed) {
+        Rect selected = fixed[5] >= 0
+                ? new Rect(fixed[5] - 1, fixed[2], fixed[5] + 1, fixed[2] + fixed[3])
+                : new Rect();
+        overlay.configure(isNight(activity), themeBackground(activity),
+                fixed[0], fixed[1], fixed[2], fixed[3], fixed[4], selected);
+    }
+
+    private static void fadeTo(Activity activity, CapsuleOverlay overlay, boolean show) {
+        if (Boolean.valueOf(show).equals(SHOWN.get(activity))) return;
+        SHOWN.put(activity, show);
+        logScroll("fade " + (show ? "in" : "out") + " (fixed anchor, no geometry follow)");
+        overlay.setVisibility(View.VISIBLE);
+        overlay.animate().cancel();
+        overlay.animate().alpha(show ? 1f : 0f)
+                .setDuration(show ? 140 : 80).start();
+    }
+
+    private static Rect scanUnion(Activity activity, int rootH, Set<String> found) {
+        Rect union = new Rect();
+        ITEMS.clear();
+        SELECTED.setEmpty();
+        java.util.List<WeakReference<View>> refs = COMPOSE_VIEWS.get(activity);
+        if (refs == null) return union;
+        for (WeakReference<View> ref : refs) {
+            View compose = ref.get();
+            if (compose == null) continue;
+            AccessibilityNodeInfo rootNode = null;
+            try {
+                rootNode = compose.createAccessibilityNodeInfo();
+                if (rootNode != null) {
+                    scanSemantics(activity, rootNode, rootH, union, found,
+                            new StringBuilder(), 0);
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (rootNode != null) rootNode.recycle();
+            }
+        }
+        return union;
+    }
+
     private static void trackBar(Activity activity) {
+        trackBar(activity, false);
+    }
+
+    private static void trackBar(Activity activity, boolean fromSettle) {
         try {
             View decor = activity.getWindow().getDecorView();
             CapsuleOverlay overlay = findOverlay(decor);
             if (overlay == null) return;
-            java.util.List<WeakReference<View>> refs = COMPOSE_VIEWS.get(activity);
-            if (refs == null || refs.isEmpty()) return;
             int rootH = decor.getHeight();
             int rootW = decor.getWidth();
             if (rootH == 0 || rootW == 0) return;
-            Rect union = new Rect();
-            ITEMS.clear();
-            SELECTED.setEmpty();
+            int[] fixed = FIXED.get(activity);
+            if (fixed != null && (fixed[6] != rootW || fixed[7] != rootH)) {
+                FIXED.remove(activity);
+                fixed = null;
+            }
             Set<String> found = new HashSet<>();
-            for (WeakReference<View> ref : refs) {
-                View compose = ref.get();
-                if (compose == null) continue;
-                AccessibilityNodeInfo rootNode = null;
-                try {
-                    rootNode = compose.createAccessibilityNodeInfo();
-                    if (rootNode != null) {
-                        scanSemantics(activity, rootNode, rootH, union, found,
-                                new StringBuilder(), 0);
-                    }
-                } catch (Throwable ignored) {
-                } finally {
-                    if (rootNode != null) rootNode.recycle();
-                }
-            }
-            if (found.size() < 2 || union.isEmpty()) {
-                // Semantics lost (bar hidden/removed): hide with it
-                // instead of leaving a dropped capsule on screen. A
-                // later apply pass reinstalls when the bar returns.
-                if (overlay.getVisibility() != View.INVISIBLE) {
-                    overlay.setVisibility(View.INVISIBLE);
+            Rect union = scanUnion(activity, rootH, found);
+            boolean sane = found.size() >= 2 && saneRest(activity, union, rootW, rootH);
+            logScroll("track found=" + found + " union=" + union.toShortString()
+                    + " sane=" + sane + " fixedTop=" + (fixed == null ? -1 : fixed[2])
+                    + " shown=" + SHOWN.get(activity));
+            if (fixed == null) {
+                if (sane) {
+                    installOverlay(activity, decor, union,
+                            new ArrayList<>(ITEMS), rootW, rootH);
                 }
                 return;
             }
-            if (union.top > rootH - dp(activity, 8)) {
-                if (overlay.getVisibility() != View.INVISIBLE) {
-                    overlay.setVisibility(View.INVISIBLE);
+            boolean atRest = sane
+                    && Math.abs(union.centerY() - fixed[8]) <= dp(activity, 10);
+            if (atRest) {
+                if (!SELECTED.isEmpty()
+                        && Math.abs(SELECTED.centerY() - fixed[8]) <= dp(activity, 10)
+                        && SELECTED.centerX() >= fixed[0]
+                        && SELECTED.centerX() <= fixed[1]
+                        && SELECTED.centerX() != fixed[5]) {
+                    fixed[5] = SELECTED.centerX();
+                    configureFixed(activity, overlay, fixed);
                 }
-                return;
-            }
-            int[] g = pillGeometry(activity, union, new ArrayList<>(ITEMS), rootW);
-            Integer lastTop = LAST_PILL_TOP.get(activity);
-            if (lastTop == null || lastTop != g[2]) {
-                LAST_PILL_TOP.put(activity, g[2]);
+                fadeTo(activity, overlay, true);
+            } else {
+                // Bar translating/hidden or semantics stale: fade the
+                // fixed capsule out instead of chasing stale bounds.
                 LAST_MOVE_AT.put(activity, System.currentTimeMillis());
+                fadeTo(activity, overlay, false);
                 startFrameLoop(activity);
-                scheduleSettle(activity);
             }
-            if (overlay.getVisibility() != View.VISIBLE) {
-                overlay.setVisibility(View.VISIBLE);
-            }
-            overlay.configure(isNight(activity), themeBackground(activity),
-                    g[0], g[1], g[2], g[3], g[4], new Rect(SELECTED));
+            if (!fromSettle) scheduleSettle(activity);
         } catch (Throwable ignored) {
         }
     }
 
-    /** Per-frame follow while the bar is moving; stops 1.2s after settle. */
+    /** Per-frame visibility check while the bar moves; geometry never follows. */
     private static void startFrameLoop(Activity activity) {
         if (Boolean.TRUE.equals(FRAME_LOOP.get(activity))) return;
         FRAME_LOOP.put(activity, Boolean.TRUE);
@@ -656,25 +750,86 @@ public final class GlassBar {
         });
     }
 
-    /** Debounced final-position check after scroll/animation frames end. */
+    /**
+     * Debounced settle: only here may geometry change, and only when two
+     * sane at-rest samples at least 300ms apart agree with each other.
+     * Translated/stale bounds are rejected by saneRest().
+     */
     private static void scheduleSettle(Activity activity) {
         long token = System.currentTimeMillis();
         SETTLE_TOKEN.put(activity, token);
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             Long current = SETTLE_TOKEN.get(activity);
-            if (current != null && current == token) {
-                trackBar(activity);
-                // If semantics were lost, a fresh apply pass rediscovers
-                // the bar and its ComposeViews instead of staying stale.
-                View decor = activity.getWindow().getDecorView();
-                CapsuleOverlay overlay = findOverlay(decor);
-                if (overlay != null
-                        && overlay.getVisibility() != View.VISIBLE) {
-                    LAST_APPLY.remove(activity);
-                    apply(activity);
-                }
+            if (current == null || current != token) return;
+            trackBar(activity, true);
+            settleRemeasure(activity);
+            if (dumpPatched()) {
+                writeDump(activity, "glass-bar-dump scroll settle (fixed anchor)\n"
+                        + "== scroll geometry log ==\n" + SCROLL_LOG);
             }
-        }, 380);
+            View decor = activity.getWindow().getDecorView();
+            CapsuleOverlay overlay = findOverlay(decor);
+            if (overlay == null || overlay.getAlpha() < 0.05f) {
+                LAST_APPLY.remove(activity);
+                apply(activity);
+            }
+        }, 450);
+    }
+
+    private static void settleRemeasure(Activity activity) {
+        try {
+            View decor = activity.getWindow().getDecorView();
+            CapsuleOverlay overlay = findOverlay(decor);
+            if (overlay == null) return;
+            int rootH = decor.getHeight();
+            int rootW = decor.getWidth();
+            if (rootH == 0 || rootW == 0) return;
+            Set<String> found = new HashSet<>();
+            Rect union = scanUnion(activity, rootH, found);
+            if (found.size() < 2 || !saneRest(activity, union, rootW, rootH)) {
+                logScroll("settle remeasure rejected union=" + union.toShortString());
+                return;
+            }
+            int[] candidate = makeFixed(activity, union, new ArrayList<>(ITEMS),
+                    rootW, rootH);
+            int[] fixed = FIXED.get(activity);
+            if (fixed == null) {
+                FIXED.put(activity, candidate);
+                configureFixed(activity, overlay, candidate);
+                fadeTo(activity, overlay, true);
+                logScroll("settle anchored fixed top=" + candidate[2]);
+                return;
+            }
+            int tol = dp(activity, 3);
+            if (Math.abs(candidate[2] - fixed[2]) <= tol
+                    && Math.abs(candidate[0] - fixed[0]) <= tol
+                    && Math.abs(candidate[1] - fixed[1]) <= tol) {
+                PENDING.remove(activity);
+                return;
+            }
+            int[] pending = PENDING.get(activity);
+            Long pendingAt = PENDING_AT.get(activity);
+            long now = System.currentTimeMillis();
+            if (pending != null && pendingAt != null && now - pendingAt >= 300
+                    && Math.abs(candidate[2] - pending[2]) <= tol
+                    && Math.abs(candidate[0] - pending[0]) <= tol
+                    && Math.abs(candidate[1] - pending[1]) <= tol) {
+                FIXED.put(activity, candidate);
+                PENDING.remove(activity);
+                configureFixed(activity, overlay, candidate);
+                fadeTo(activity, overlay, true);
+                logScroll("settle re-anchored fixed top=" + candidate[2]
+                        + " left=" + candidate[0] + " right=" + candidate[1]);
+            } else {
+                PENDING.put(activity, candidate);
+                PENDING_AT.put(activity, now);
+                logScroll("settle candidate pending top=" + candidate[2]
+                        + " (needs agreeing sample)");
+                new Handler(Looper.getMainLooper()).postDelayed(
+                        () -> settleRemeasure(activity), 400);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void removeOverlay(View decor) {
@@ -853,7 +1008,53 @@ public final class GlassBar {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
+    private static void logScroll(String line) {
+        if (!dumpPatched() || line.equals(lastScrollLine)) return;
+        lastScrollLine = line;
+        SCROLL_LOG.append(System.currentTimeMillis()).append(' ').append(line).append('\n');
+        if (SCROLL_LOG.length() > 60000) SCROLL_LOG.delete(0, SCROLL_LOG.length() - 60000);
+    }
+
     private static void writeDump(Context context, String text) {
+        // Primary: Downloads via MediaStore (no permission needed on
+        // Android 10+), so the file is visible in the Files/Downloads
+        // app. Local only; nothing leaves the device.
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                try (Cursor cursor = context.getContentResolver().query(collection,
+                        new String[]{MediaStore.Downloads._ID},
+                        MediaStore.Downloads.DISPLAY_NAME + "=? AND "
+                                + MediaStore.Downloads.RELATIVE_PATH + "=?",
+                        new String[]{DUMP_FILE, Environment.DIRECTORY_DOWNLOADS + "/"},
+                        null)) {
+                    if (cursor != null) {
+                        while (cursor.moveToNext()) {
+                            context.getContentResolver().delete(
+                                    Uri.withAppendedPath(collection,
+                                            String.valueOf(cursor.getLong(0))),
+                                    null, null);
+                        }
+                    }
+                }
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, DUMP_FILE);
+                values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                values.put(MediaStore.Downloads.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS);
+                Uri uri = context.getContentResolver().insert(collection, values);
+                if (uri != null) {
+                    try (OutputStream out = context.getContentResolver()
+                            .openOutputStream(uri, "wt")) {
+                        if (out != null) {
+                            out.write(text.getBytes(StandardCharsets.UTF_8));
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        // Fallback copy in app external files.
         try {
             File dir = context.getExternalFilesDir(null);
             if (dir == null) dir = context.getFilesDir();
