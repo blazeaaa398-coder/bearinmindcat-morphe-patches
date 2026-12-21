@@ -8,6 +8,7 @@ import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import org.ungoogled.patches.shared.Constants.COMPATIBILITY_MAPS
+import org.ungoogled.patches.shared.Png
 
 /** org.ungoogled.ui.GlassBar, the runtime half (extensions/extension). */
 private const val GLASS_BAR = "Lorg/ungoogled/ui/GlassBar;"
@@ -99,7 +100,7 @@ val mapsdayNightIconPatch = resourcePatch(
         // Patcher 2.0 decodes resources on request: without this the decoded
         // res tree has no mipmap files and the icon lookup finds nothing
         // (BOS 1.0.8 Gmail patching failure). Decode before reading.
-        decode("res/mipmap*", "res/drawable-anydpi*")
+        decode("res/mipmap*", "res/drawable-anydpi*", "res/drawable*/maps*")
         val res = this["res"]
         // (resource type, name) pairs from every android:icon / roundIcon.
         val icons = linkedSetOf<Pair<String, String>>()
@@ -143,8 +144,83 @@ val mapsdayNightIconPatch = resourcePatch(
                 fun layer(tag: String): String? =
                     Regex("<$tag\\b[^>]*(?:/>|>.*?</$tag>)", RegexOption.DOT_MATCHES_ALL)
                         .find(text)?.value
-                val foreground = layer("foreground") ?: continue
+                var foreground = layer("foreground") ?: continue
                 val monochrome = layer("monochrome")
+                // The 2025 Maps foreground carries its own white square
+                // baked in (device screenshot 1.0.15: white square pasted
+                // inside the black night icon), unlike Gmail's
+                // transparent M. Putting black behind it is not enough:
+                // make the baked white transparent in a night copy of
+                // the foreground, keeping the gradient pin itself, so
+                // the pin sits directly on the black background at the
+                // same scale. Day resources untouched; any unexpected
+                // layout falls back to the copied foreground.
+                try {
+                    val fgRef = Regex(
+                        "android:drawable=\"@(mipmap|drawable)/([^\"]+)\"",
+                    ).find(foreground)
+                    if (fgRef != null) {
+                        val fgType = fgRef.groupValues[1]
+                        val fgName = fgRef.groupValues[2]
+                        val nightName = "bos_" + fgName + "_night"
+                        var made = false
+                        val fgDirs = res.listFiles().orEmpty()
+                            .filter { it.isDirectory && (it.name == fgType || it.name.startsWith("$fgType-")) }
+                        for (dir in fgDirs) {
+                            val pngFile = java.io.File(dir, "$fgName.png")
+                            if (pngFile.isFile) {
+                                val png = Png.decode(pngFile.readBytes())
+                                val out = png.argb.copyOf()
+                                for (i in out.indices) {
+                                    val c = out[i]
+                                    val a = c ushr 24
+                                    if (a == 0) continue
+                                    val r = (c shr 16) and 0xff
+                                    val g = (c shr 8) and 0xff
+                                    val b = c and 0xff
+                                    val lo = minOf(r, g, b)
+                                    val hi = maxOf(r, g, b)
+                                    // Near-white, low saturation = baked
+                                    // background (incl. pin centre). Fade
+                                    // alpha by whiteness so anti-aliased
+                                    // pin edges stay clean on black.
+                                    if (lo > 200 && hi - lo < 60) {
+                                        val keep = ((255 - lo) * 255 / 55).coerceIn(0, 255)
+                                        out[i] = ((a * keep / 255) shl 24) or (c and 0xffffff)
+                                    }
+                                }
+                                java.io.File(dir, "$nightName.png")
+                                    .writeBytes(Png(png.width, png.height, out).encodeRgba())
+                                made = true
+                            }
+                            val xmlFile = java.io.File(dir, "$fgName.xml")
+                            if (!made && xmlFile.isFile) {
+                                val xml = xmlFile.readText()
+                                if (xml.contains("<vector")) {
+                                    // Drop white-filled paths (the baked
+                                    // square), keep the pin paths.
+                                    val stripped = xml.replace(
+                                        Regex(
+                                            "<path\b[^>]*android:fillColor=\"#(?:fff|ffffff|FFF|FFFFFF)\"[^>]*(?:/>|>.*?</path>)",
+                                            RegexOption.DOT_MATCHES_ALL,
+                                        ), "",
+                                    )
+                                    if (stripped != xml) {
+                                        java.io.File(dir, "$nightName.xml").writeText(stripped)
+                                        made = true
+                                    }
+                                }
+                            }
+                        }
+                        if (made) {
+                            foreground = foreground.replace(
+                                "@$fgType/$fgName", "@$fgType/$nightName",
+                            )
+                        }
+                    }
+                } catch (ignored: Exception) {
+                    // Cosmetic: keep the copied foreground on any surprise.
+                }
                 val nightDir = if (type == "mipmap") "mipmap-night-anydpi" else "drawable-night-anydpi"
                 java.io.File(res, nightDir).mkdirs()
                 java.io.File(res, "$nightDir/$name.xml").writeText(
