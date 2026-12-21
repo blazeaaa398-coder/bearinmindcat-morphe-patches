@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T12:21:44",
-  "description": "BOS fork v2.10.13: Gmail/Maps floating glass bars - fix capsule shift after fast scroll (same-frame pre-draw tracking of the Compose bar, full-screen overlay with draw-only geometry, no relayout), narrower Telegram-like capsule centred on the icon span, deeper frost (near-opaque milky gradient, stronger top highlight and edge). Glass code audited 2026-12-21: no analytics, no network, no identifiers, no permissions added. Everything else unchanged from v2.10.12, including Gmail adaptive dark icon and All inboxes restore. Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.13/patches-2.10.13.mpp",
+  "created_at": "2026-12-21T12:24:13",
+  "description": "BOS fork v2.10.14: Gmail/Maps floating glass bars - fix capsule shift after fast scroll (same-frame pre-draw tracking of the Compose bar, full-screen overlay with draw-only geometry, no relayout), narrower Telegram-like capsule centred on the icon span, deeper frost (near-opaque milky gradient, stronger top highlight and edge). Glass code audited 2026-12-21: no analytics, no network, no identifiers, no permissions added. Also fixes Maps dark-mode glass bar (Ukrainian/Russian tab labels, theme-switch re-apply, no hide on transient semantics loss). Everything else unchanged from v2.10.12, including Gmail adaptive dark icon and All inboxes restore. Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.14/patches-2.10.14.mpp",
   "signature_download_url": "",
-  "version": "2.10.13"
+  "version": "2.10.14"
 }
