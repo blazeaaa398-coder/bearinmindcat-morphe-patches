@@ -187,8 +187,8 @@ val mapsdayNightIconPatch = resourcePatch(
                                     // background (incl. pin centre). Fade
                                     // alpha by whiteness so anti-aliased
                                     // pin edges stay clean on black.
-                                    if (lo > 200 && hi - lo < 60) {
-                                        val keep = ((255 - lo) * 255 / 55).coerceIn(0, 255)
+                                    if (lo > 175 && hi - lo < 45) {
+                                        val keep = ((255 - lo) * 255 / 80).coerceIn(0, 255)
                                         out[i] = ((a * keep / 255) shl 24) or (c and 0xffffff)
                                     }
                                 }
@@ -202,12 +202,29 @@ val mapsdayNightIconPatch = resourcePatch(
                                 if (xml.contains("<vector")) {
                                     // Drop white-filled paths (the baked
                                     // square), keep the pin paths.
-                                    val stripped = xml.replace(
-                                        Regex(
-                                            "<path\b[^>]*android:fillColor=\"#(?:fff|ffffff|FFF|FFFFFF)\"[^>]*(?:/>|>.*?</path>)",
-                                            RegexOption.DOT_MATCHES_ALL,
-                                        ), "",
-                                    )
+                                    // Drop any near-white filled path in
+                                    // every colour format (#RGB, #ARGB,
+                                    // #RRGGBB, #AARRGGBB): the baked
+                                    // square survived 1.0.18 as a square
+                                    // inside the night icon.
+                                    val stripped = Regex(
+                                        "<path\b[^>]*(?:/>|>.*?</path>)",
+                                        RegexOption.DOT_MATCHES_ALL,
+                                    ).replace(xml) { m ->
+                                        val fill = Regex(
+                                            "android:fillColor=\"#([0-9a-fA-F]+)\"",
+                                        ).find(m.value)?.groupValues?.get(1)
+                                        val rgb = when (fill?.length) {
+                                            3 -> fill.map { "$it$it" }.joinToString("")
+                                            4 -> fill.drop(1).map { "$it$it" }.joinToString("")
+                                            6 -> fill
+                                            8 -> fill.drop(2)
+                                            else -> null
+                                        }
+                                        val nearWhite = rgb != null &&
+                                            rgb.chunked(2).all { it.toInt(16) > 200 }
+                                        if (nearWhite) "" else m.value
+                                    }
                                     if (stripped != xml) {
                                         java.io.File(dir, "$nightName.xml").writeText(stripped)
                                         made = true
@@ -224,6 +241,9 @@ val mapsdayNightIconPatch = resourcePatch(
                 } catch (ignored: Exception) {
                     // Cosmetic: keep the copied foreground on any surprise.
                 }
+                foreground = foreground.replace(
+                    Regex("\\s+android:inset(?:Left|Right|Top|Bottom)?=\"[^\"]*\""), "",
+                )
                 val nightDir = if (type == "mipmap") "mipmap-night-anydpi" else "drawable-night-anydpi"
                 java.io.File(res, nightDir).mkdirs()
                 java.io.File(res, "$nightDir/$name.xml").writeText(
