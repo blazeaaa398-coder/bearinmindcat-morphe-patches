@@ -71,69 +71,14 @@ private fun microgC(): String {
 @Suppress("unused")
 val legacyIconPatch = resourcePatch(
     name = "Legacy icon",
-    description = "Uses the flat multicolour pin Maps had before the 2025 gradient icon as the launcher icon " +
-        "and on the screen Maps opens with. Off by default in BOS: the stock Google icon stays, day and night.",
+    description = "Disabled in BOS: the latest original Google Maps icon stays, day and night.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
 
     execute {
-        val res = this["res"]
-        File(res, "drawable").mkdirs()
-        // BOS: no microG C badge on the pin.
-        val pin = PIN
-        File(res, "drawable/${LEGACY}_foreground.xml").writeText(
-            """
-            <?xml version="1.0" encoding="utf-8"?>
-            <inset xmlns:android="http://schemas.android.com/apk/res/android"
-                android:drawable="$pin"
-                android:inset="23.74%" />
-            """.trimIndent() + "\n",
-        )
-        File(res, "mipmap-anydpi").mkdirs()
-        File(res, "mipmap-anydpi/$LEGACY.xml").writeText(
-            """
-            <?xml version="1.0" encoding="utf-8"?>
-            <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-                <background android:drawable="@mipmap/adaptiveproduct_maps_background_color_108" />
-                <foreground android:drawable="@drawable/${LEGACY}_foreground" />
-                <monochrome android:drawable="@mipmap/maps_2025_monochrome_foreground" />
-            </adaptive-icon>
-            """.trimIndent() + "\n",
-        )
-
-        // The screen Maps opens with (Android 12+) shows the same pin, not its 2025 one.
-        var splash = 0
-        document("res/values-v31/styles.xml").use { styles ->
-            val list = styles.getElementsByTagName("style")
-            for (i in 0 until list.length) {
-                val style = list.item(i) as Element
-                if (style.getAttribute("name") != SPLASH_THEME) continue
-                val items = style.getElementsByTagName("item")
-                for (j in 0 until items.length) {
-                    val item = items.item(j) as Element
-                    if (item.getAttribute("name") != SPLASH_ICON) continue
-                    item.textContent = "@drawable/${LEGACY}_foreground"
-                    splash++
-                }
-            }
-        }
-        if (splash != 1) throw PatchException("splash screen icon not found in $SPLASH_THEME ($splash)")
-
-        var icons = 0
-        var roundIcons = 0
-        document("AndroidManifest.xml").use { manifest ->
-            val elements = manifest.getElementsByTagName("*")
-            for (i in 0 until elements.length) {
-                val element = elements.item(i) as Element
-                if (element.getAttribute("android:icon") == ICON) {
-                    element.setAttribute("android:icon", "@mipmap/$LEGACY"); icons++
-                }
-                if (element.getAttribute("android:roundIcon") == ROUND_ICON) {
-                    element.setAttribute("android:roundIcon", "@mipmap/$LEGACY"); roundIcons++
-                }
-            }
-        }
-        if (icons == 0 || roundIcons == 0) throw PatchException("launcher icon attributes not found ($icons icon, $roundIcons roundIcon)")
+        // BOS: intentionally a no-op, same reason as Blue pin: a
+        // remembered selection from earlier versions must not bring
+        // back the old icon. Latest original Google icon stays.
     }
 }
