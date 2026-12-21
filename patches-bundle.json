@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T13:05:49",
-  "description": "BOS fork v2.10.19 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Fixed the day/night app icon patch failing during Gmail patching (mipmap resources decoded before lookup, graceful fallback, same for Maps). Gmail glass bar diagnostic dump on by default: scroll geometry log in gmail-glass-dump.txt, local file only. Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.19/patches-2.10.19.mpp",
+  "created_at": "2026-12-21T13:08:36",
+  "description": "BOS fork v2.10.20 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Day/night icon patch fixed for Gmail and Maps, Maps light-mode floating matte frosted capsule, Gmail scroll-geometry diagnostic dump and Maps dump on by default (local files only). Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.20/patches-2.10.20.mpp",
   "signature_download_url": "",
-  "version": "2.10.19"
+  "version": "2.10.20"
 }
