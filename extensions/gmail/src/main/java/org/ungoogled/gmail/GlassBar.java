@@ -10,6 +10,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -306,11 +308,11 @@ public final class GlassBar {
 
     /** Capsule fill: light, dark, or near-black when the theme ground is black. */
     private static int capsuleColor(Activity activity) {
-        if (!isNight(activity)) return Color.argb(200, 244, 244, 248);
+        if (!isNight(activity)) return Color.argb(235, 238, 241, 247);
         int ground = themeBackground(activity);
         boolean black = ground != 0
                 && Color.red(ground) < 12 && Color.green(ground) < 12 && Color.blue(ground) < 12;
-        return black ? Color.argb(215, 18, 18, 20) : Color.argb(205, 34, 34, 40);
+        return black ? Color.argb(238, 20, 20, 23) : Color.argb(232, 30, 30, 36);
     }
 
     private static int themeBackground(Context context) {
@@ -330,15 +332,17 @@ public final class GlassBar {
     /** Floating pill on the real bar View: margins, rounded, translucent. */
     private static void styleBar(Activity activity, View bar) {
         boolean night = isNight(activity);
-        GradientDrawable bg = new GradientDrawable();
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                night ? new int[]{Color.argb(238, 52, 52, 62), Color.argb(238, 26, 26, 32)}
+                      : new int[]{Color.argb(240, 250, 251, 253), Color.argb(235, 232, 236, 244)});
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setColor(capsuleColor(activity));
         float r = Math.max(dp(activity, 28), bar.getHeight() / 2f);
         bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
         bg.setStroke(Math.max(1, dp(activity, 1)),
-                night ? Color.argb(80, 255, 255, 255) : Color.argb(45, 0, 0, 0));
+                night ? Color.argb(42, 255, 255, 255) : Color.argb(36, 0, 0, 0));
         bar.setBackground(bg);
-        bar.setElevation(dp(activity, 12));
+        bar.setElevation(dp(activity, 8));
         bar.setClipToOutline(true);
 
         View parent = bar.getParent() instanceof View ? (View) bar.getParent() : null;
@@ -349,7 +353,21 @@ public final class GlassBar {
             }
             parent = parent.getParent() instanceof View ? (View) parent.getParent() : null;
         }
+        // Compact Telegram/YouTube height: tighter padding, smaller labels.
+        bar.setPadding(bar.getPaddingLeft(), dp(activity, 2),
+                bar.getPaddingRight(), dp(activity, 2));
+        List<View> inner = new ArrayList<>();
+        collect(bar, inner, 0);
+        for (View child : inner) {
+            child.setPadding(child.getPaddingLeft(), Math.min(child.getPaddingTop(), dp(activity, 2)),
+                    child.getPaddingRight(), Math.min(child.getPaddingBottom(), dp(activity, 2)));
+            if (child instanceof TextView) {
+                ((TextView) child).setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                ((TextView) child).setIncludeFontPadding(false);
+            }
+        }
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
+        if (lp != null && bar.getHeight() > dp(activity, 64)) lp.height = dp(activity, 62);
         if (lp instanceof MarginLayoutParams) {
             MarginLayoutParams mlp = (MarginLayoutParams) lp;
             mlp.leftMargin = dp(activity, 14);
@@ -398,8 +416,8 @@ public final class GlassBar {
                 break;
             }
         }
-        int top = Math.max(rootH / 2, union.top - dp(activity, 10));
-        int height = rootH - top;
+        int height = dp(activity, 76);
+        int top = rootH - height;
         if (overlay == null) {
             overlay = new CapsuleOverlay(activity);
             overlay.setTag(OVERLAY_TAG);
@@ -413,7 +431,7 @@ public final class GlassBar {
         overlay.setLayoutParams(lp);
         int ground = themeBackground(activity);
         overlay.configure(isNight(activity), ground, dp(activity, 14), dp(activity, 12),
-                dp(activity, 4));
+                dp(activity, 2));
         overlay.bringToFront();
     }
 
@@ -467,9 +485,10 @@ public final class GlassBar {
             RectF pill = new RectF(sideMargin, topInset, w - sideMargin, h - bottomMargin);
             float radius = pill.height() / 2f;
 
-            int erase = ground != 0 ? Color.rgb(Color.red(ground), Color.green(ground),
-                    Color.blue(ground))
-                    : (night ? Color.rgb(8, 8, 10) : Color.rgb(255, 255, 255));
+            boolean blackGround = ground != 0 && Color.red(ground) < 12
+                    && Color.green(ground) < 12 && Color.blue(ground) < 12;
+            int erase = blackGround ? Color.rgb(0, 0, 0)
+                    : (night ? Color.rgb(19, 19, 20) : Color.rgb(248, 250, 253));
             erasePaint.setColor(erase);
             Path outside = new Path();
             outside.addRect(0, 0, w, h, Path.Direction.CW);
@@ -478,14 +497,14 @@ public final class GlassBar {
             outside.op(pillPath, Path.Op.DIFFERENCE);
             canvas.drawPath(outside, erasePaint);
 
-            fillPaint.setColor(night ? Color.argb(96, 86, 86, 100)
-                    : Color.argb(72, 176, 182, 196));
-            fillPaint.setShadowLayer(dp(getContext(), 10), 0, dp(getContext(), 3),
-                    Color.argb(90, 0, 0, 0));
+            fillPaint.setShader(new LinearGradient(0, pill.top, 0, pill.bottom,
+                    night ? Color.argb(225, 58, 58, 68) : Color.argb(232, 250, 251, 253),
+                    night ? Color.argb(225, 28, 28, 34) : Color.argb(228, 230, 235, 243),
+                    Shader.TileMode.CLAMP));
             canvas.drawRoundRect(pill, radius, radius, fillPaint);
 
             strokePaint.setStrokeWidth(Math.max(1f, dp(getContext(), 1)));
-            strokePaint.setColor(night ? Color.argb(110, 255, 255, 255)
+            strokePaint.setColor(night ? Color.argb(48, 255, 255, 255)
                     : Color.argb(70, 0, 0, 0));
             canvas.drawRoundRect(pill, radius, radius, strokePaint);
         }
