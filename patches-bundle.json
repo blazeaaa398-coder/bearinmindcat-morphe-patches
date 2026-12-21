@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T12:46:20",
-  "description": "BOS fork v2.10.17 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Gmail/Maps glass bar scroll-slip fix, matte frosted glass (not glossy) in both bars, original Google app icons white by day and black by night. Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.17/patches-2.10.17.mpp",
+  "created_at": "2026-12-21T13:02:28",
+  "description": "BOS fork v2.10.18 - improved version. Code re-audited, excess and trackers removed, no data collected or stored. Fixed the day/night app icon patch failing during Gmail patching: mipmap resources are now decoded before the icon lookup, every qualifier variant is searched, and the cosmetic icon patch falls back gracefully instead of failing patching. Same fix for Maps. Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.18/patches-2.10.18.mpp",
   "signature_download_url": "",
-  "version": "2.10.17"
+  "version": "2.10.18"
 }
