@@ -71,8 +71,9 @@ val gmailGlassBarPatch = bytecodePatch(
 val gmailGlassBarDiagnosticDumpPatch = bytecodePatch(
     name = "Glass bar diagnostic dump",
     description = "Writes gmail-glass-dump.txt to the app's external files folder with " +
-        "the bottom bar hierarchy, so a failed glass bar can be fixed from evidence.",
-    default = false,
+        "the bottom bar hierarchy and scroll geometry log, so a failed glass bar can be " +
+        "fixed from evidence. Local file only, nothing is sent anywhere.",
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_GMAIL)
     dependsOn(gmailGlassBarPatch)
