@@ -108,6 +108,9 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> AI_LAST_TRY = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> AI_DRAWER = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Long> AI_CLICK_AT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Integer> AI_REAL_CLICKS = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Integer> AI_LIST_SIG = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> AI_DRAWER_AT = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> WAS_STOPPED = new WeakHashMap<>();
     /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
     private static final StringBuilder SCROLL_LOG = new StringBuilder();
@@ -147,7 +150,7 @@ public final class GlassBar {
         } catch (Throwable ignored) { return false; }
     }
     private static void resetAllInboxes(Activity a) {
-        AI_DONE.remove(a); AI_ATTEMPTS.remove(a); AI_LAST_TRY.remove(a); AI_DRAWER.remove(a); AI_CLICK_AT.remove(a);
+        AI_DONE.remove(a); AI_ATTEMPTS.remove(a); AI_LAST_TRY.remove(a); AI_DRAWER.remove(a); AI_CLICK_AT.remove(a); AI_REAL_CLICKS.remove(a); AI_LIST_SIG.remove(a); AI_DRAWER_AT.remove(a);
     }
     private static void onCreated(Activity a) { if (isLauncherOpen(a)) resetAllInboxes(a); }
     private static void onStarted(Activity a) {
@@ -355,7 +358,7 @@ public final class GlassBar {
             dump.append("styledBar=").append(sb == null ? "none" : sb.getClass().getName()
                     + " bounds=" + boundsOf(sb) + " paddingTop=" + sb.getPaddingTop()
                     + " paddingBottom=" + sb.getPaddingBottom()).append('\n');
-            dump.append("allInboxesPending=").append(allInboxesPending(activity)).append(" attempts=").append(AI_ATTEMPTS.get(activity)).append(" drawerOpen=").append(drawerOpen(all)).append('\n');
+            dump.append("allInboxesPending=").append(allInboxesPending(activity)).append(" attempts=").append(AI_ATTEMPTS.get(activity)).append(" drawerOpen=").append(drawerOpen(all)).append(" realClicks=").append(AI_REAL_CLICKS.get(activity)).append(" listSig=").append(listSignature(all)).append('\n');
             dump.append("== scroll geometry log ==\n").append(SCROLL_LOG);
             String dumpText = dump.toString();
             if (!dumpText.equals(LAST_DUMP.get(activity))) {
@@ -404,6 +407,23 @@ public final class GlassBar {
     private static View clickableAncestor(View v){
         View t=v; while(t!=null && !t.isClickable() && t.getParent() instanceof View) t=(View)t.getParent(); return t;
     }
+    /** Hash of visible conversation rows only; no mail text is stored or logged. */
+    private static int listSignature(List<View> all) {
+        int h = 1, rows = 0;
+        for (View v : all) {
+            if (!v.getClass().getName().contains("ConversationItemView")) continue;
+            if (!onScreen(v)) continue;
+            rows++;
+            List<View> kids = new ArrayList<>(); collect(v, kids, 0);
+            for (View k : kids) {
+                if (k instanceof TextView && ((TextView) k).getText() != null) {
+                    h = 31 * h + ((TextView) k).getText().toString().hashCode();
+                }
+            }
+            if (rows >= 6) break;
+        }
+        return rows == 0 ? 0 : h;
+    }
     private static void restoreAllInboxes(Activity activity, List<View> all) {
         if (Boolean.TRUE.equals(AI_DONE.get(activity))) return;
         try {
@@ -416,43 +436,44 @@ public final class GlassBar {
             attempts++; AI_ATTEMPTS.put(activity, attempts);
             int rootH = activity.getWindow().getDecorView().getHeight();
             boolean open = drawerOpen(all);
-            // Header verification ONLY outside drawer. 1.0.16 bug: drawer
-            // "All inboxes" item near top matched header check, marked done
-            // before clicking, drawer stayed open, Primary stayed selected.
+            int realClicks = AI_REAL_CLICKS.get(activity) == null ? 0 : AI_REAL_CLICKS.get(activity);
+            Long clickAt = AI_CLICK_AT.get(activity);
+            // Header outside the drawer. 1.0.17 device verdict: the
+            // off-screen accessibility click marked All inboxes selected
+            // in the menu but the conversation list stayed on the last
+            // account and never refreshed (dump gmail_34: attempts=10,
+            // pending=false, drawer closed). Selection state is not
+            // navigation, so only a real visible drawer click counts,
+            // and done requires that click plus a changed list, or a
+            // second real click with the All inboxes header showing.
+            boolean headerAll = false;
             for (View v : all) {
                 if (v instanceof TextView && ((TextView) v).getText() != null
                         && isAllInboxes(((TextView) v).getText().toString())
                         && onScreen(v) && !inDrawer(v)) {
                     int[] loc = new int[2]; v.getLocationOnScreen(loc);
-                    if ((rootH == 0 || loc[1] < rootH * 0.35f) && !open) {
-                        AI_DONE.put(activity, Boolean.TRUE); return;
-                    }
+                    if ((rootH == 0 || loc[1] < rootH * 0.35f) && !open) headerAll = true;
                 }
             }
-            Long clickAt = AI_CLICK_AT.get(activity);
-            if (clickAt != null && now - clickAt < 1800) {
+            if (headerAll && realClicks >= 1 && clickAt != null && now - clickAt > 1200) {
+                Integer before = AI_LIST_SIG.get(activity);
+                int sig = listSignature(all);
+                if (sig != 0 && before != null && sig != before) {
+                    AI_DONE.put(activity, Boolean.TRUE); return;
+                }
+                if (realClicks >= 2) { AI_DONE.put(activity, Boolean.TRUE); return; }
+                if (now - clickAt < 2500) return; // give the list time to reload
+                // Header says All inboxes but the list never changed:
+                // fall through and real-click again to force navigation.
+            } else if (clickAt != null && now - clickAt < 1800) {
                 if (open && now - clickAt > 350) closeDrawer(activity, all);
                 return;
             }
-            // Phase 1 (no visible drawer): accessibility click on the
-            // off-screen drawer item. performClick was ignored (1.0.15);
-            // ACTION_CLICK goes through accessibility dispatch instead.
-            if (!open && attempts <= 8) {
-                for (View v : all) {
-                    String text = v instanceof TextView && ((TextView) v).getText() != null
-                            ? ((TextView) v).getText().toString() : "";
-                    String desc = v.getContentDescription() != null
-                            ? v.getContentDescription().toString() : "";
-                    if (!isAllInboxes(text) && !isAllInboxes(desc)) continue;
-                    View target = clickableAncestor(v);
-                    if (target != null && target.performAccessibilityAction(
-                            AccessibilityNodeInfo.ACTION_CLICK, null)) {
-                        AI_CLICK_AT.put(activity, now); return;
-                    }
-                }
-                return; // wait for verification; drawer opens only if this fails
+            if (attempts > 120) {
+                if (open) closeDrawer(activity, all);
+                AI_DONE.put(activity, Boolean.TRUE); return;
             }
-            // Phase 2: visible drawer fallback.
+            // Real visible click only. No off-screen accessibility click.
             if (open) {
                 for (int pass = 0; pass < 2; pass++) {
                     for (View v : all) {
@@ -465,8 +486,10 @@ public final class GlassBar {
                         if (!match || !onScreen(v)) continue;
                         View target = clickableAncestor(v);
                         if (target != null && target.performClick()) {
+                            AI_LIST_SIG.put(activity, listSignature(all));
+                            AI_REAL_CLICKS.put(activity, realClicks + 1);
                             AI_CLICK_AT.put(activity, now);
-                            // Close after select; verified by header next passes.
+                            AI_DRAWER.remove(activity);
                             new Handler(Looper.getMainLooper()).postDelayed(
                                     () -> { try { List<View> a2=new ArrayList<>();
                                         collect(activity.getWindow().getDecorView(),a2,0);
@@ -476,20 +499,23 @@ public final class GlassBar {
                         }
                     }
                 }
-            } else if (!Boolean.TRUE.equals(AI_DRAWER.get(activity))) {
-                for (View v : all) {
-                    String desc = v.getContentDescription() != null
-                            ? v.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
-                    if (desc.contains("navigation drawer") || desc.contains("open drawer")
-                            || desc.equals("menu")) {
-                        if (v.performClick()) AI_DRAWER.put(activity, Boolean.TRUE);
-                        return;
-                    }
-                }
+                return;
             }
-            if (attempts > 80) {
-                if (open) closeDrawer(activity, all);
-                AI_DONE.put(activity, Boolean.TRUE);
+            // Open the drawer (throttled so the hamburger is not toggled
+            // shut again during the open animation).
+            Long drawerAt = AI_DRAWER_AT.get(activity);
+            if (drawerAt != null && now - drawerAt < 1500) return;
+            for (View v : all) {
+                String desc = v.getContentDescription() != null
+                        ? v.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
+                if (desc.contains("navigation drawer") || desc.contains("open drawer")
+                        || desc.equals("menu")) {
+                    if (v.performClick()) {
+                        AI_DRAWER.put(activity, Boolean.TRUE);
+                        AI_DRAWER_AT.put(activity, now);
+                    }
+                    return;
+                }
             }
         } catch (Throwable ignored) {
         }
