@@ -67,6 +67,8 @@ public final class GlassBar {
     private static final WeakHashMap<View, Boolean> LIFTED = new WeakHashMap<>();
     private static boolean installed;
     private static boolean applying;
+    private static boolean allInboxesDone;
+    private static int allInboxesAttempts;
 
     private GlassBar() {
     }
@@ -131,6 +133,7 @@ public final class GlassBar {
 
         List<View> all = new ArrayList<>();
         collect(decor, all, 0);
+        restoreAllInboxes(activity, all);
 
         StringBuilder dump = new StringBuilder();
         dump.append("glass-bar-dump v1 activity=").append(activity.getClass().getName())
@@ -248,6 +251,88 @@ public final class GlassBar {
         }
 
         if (dumpPatched()) writeDump(activity, dump.toString());
+    }
+
+
+    /**
+     * Gmail has no setting to default to All inboxes and forgets it on
+     * relaunch. On a launcher open only, once per process, select it via
+     * the drawer (view or Compose semantics). Notification/deep-link
+     * opens are left alone. No data leaves the device.
+     */
+    private static void restoreAllInboxes(Activity activity, List<View> all) {
+        if (allInboxesDone || allInboxesAttempts > 6) return;
+        try {
+            String action = activity.getIntent() != null ? activity.getIntent().getAction() : null;
+            if (action != null && !action.contains("MAIN")) { allInboxesDone = true; return; }
+            allInboxesAttempts++;
+            for (View v : all) {
+                String text = v instanceof TextView && ((TextView) v).getText() != null
+                        ? ((TextView) v).getText().toString() : "";
+                String desc = v.getContentDescription() != null
+                        ? v.getContentDescription().toString() : "";
+                if (isAllInboxes(text) || isAllInboxes(desc)) {
+                    View target = v;
+                    while (target != null && !target.isClickable()
+                            && target.getParent() instanceof View) {
+                        target = (View) target.getParent();
+                    }
+                    if (target != null && target.performClick()) { allInboxesDone = true; return; }
+                }
+            }
+            for (View v : all) {
+                if (!v.getClass().getName().contains("AndroidComposeView")) continue;
+                AccessibilityNodeInfo rootNode = null;
+                try {
+                    rootNode = v.createAccessibilityNodeInfo();
+                    if (rootNode != null && clickSemantics(rootNode, 0)) {
+                        allInboxesDone = true; return;
+                    }
+                } catch (Throwable ignored) {
+                } finally { if (rootNode != null) rootNode.recycle(); }
+            }
+            if (allInboxesAttempts == 2) {
+                for (View v : all) {
+                    String desc = v.getContentDescription() != null
+                            ? v.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
+                    if (desc.contains("navigation drawer") || desc.contains("open drawer")
+                            || desc.equals("menu")) { v.performClick(); return; }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean isAllInboxes(String value) {
+        String v = value.trim().toLowerCase(Locale.ROOT);
+        return v.equals("all inboxes") || v.contains("all inboxes")
+                || v.contains("усі папки") || v.contains("все входящие")
+                || v.contains("всі вхідні");
+    }
+
+    private static boolean clickSemantics(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 24) return false;
+        CharSequence text = node.getText();
+        CharSequence desc = node.getContentDescription();
+        if ((text != null && isAllInboxes(text.toString()))
+                || (desc != null && isAllInboxes(desc.toString()))) {
+            AccessibilityNodeInfo target = node;
+            for (int i = 0; i < 4 && target != null && !target.isClickable(); i++) {
+                target = target.getParent();
+            }
+            if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return true;
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                boolean done = clickSemantics(child, depth + 1);
+                child.recycle();
+                if (done) return true;
+            }
+        }
+        return false;
     }
 
     private static void scanSemantics(AccessibilityNodeInfo node, int rootH, Rect union,
