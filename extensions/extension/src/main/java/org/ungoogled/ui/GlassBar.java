@@ -1,0 +1,540 @@
+package org.ungoogled.ui;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewGroup.MarginLayoutParams;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+/**
+ * BOS floating Liquid Glass bottom bar (Maps variant; the Gmail variant is
+ * the same code with its own tab labels in org.ungoogled.gmail.GlassBar).
+ *
+ * Restyles the app's own bottom navigation bar into a floating translucent
+ * capsule, Telegram-style like the approved YouTube bar: side and bottom
+ * margins, fully rounded shape, hairline edge highlight, elevation. Icons,
+ * labels, badges and click handling are the app's own and stay untouched.
+ *
+ * Detection is by what the bar is, not what it is called:
+ *  1. A BottomNavigationView / NavigationBarView in the bottom region.
+ *  2. Any bottom container whose descendants carry at least two tab labels.
+ *  3. Compose: tab labels in the semantics (accessibility) tree; a
+ *     non-clickable capsule overlay is floated over their union bounds.
+ * If no bar exists on a screen this is a graceful no-op.
+ *
+ * Honest blur limit: true backdrop blur inside another app's view tree has
+ * no platform API here, so the capsule uses a translucent tint; content
+ * shows through the margins and faintly through the capsule itself.
+ *
+ * Privacy: view properties only. No network, no analytics, no identifiers,
+ * no permissions. The optional diagnostic dump (separate patch, off by
+ * default) writes the bottom-area view hierarchy to a local file only.
+ */
+public final class GlassBar {
+    private static final String OVERLAY_TAG = "bos.glass.capsule";
+    private static final String[] LABELS = {"explore", "saved", "contribute", "add", "you"};
+    private static final String DUMP_FILE = "maps-glass-dump.txt";
+    private static final WeakHashMap<Activity, Boolean> LISTENING = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> LAST_APPLY = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> STYLED = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> LIFTED = new WeakHashMap<>();
+    private static boolean installed;
+    private static boolean applying;
+
+    private GlassBar() {
+    }
+
+    /** Marker rewritten to true by the diagnostic dump patch; off by default. */
+    public static boolean dumpPatched() {
+        return false;
+    }
+
+    public static synchronized void install(Application app) {
+        if (installed || app == null) return;
+        installed = true;
+        try {
+            app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+                @Override public void onActivityCreated(Activity a, Bundle b) { }
+                @Override public void onActivityStarted(Activity a) { }
+                @Override public void onActivityResumed(Activity a) { schedule(a); }
+                @Override public void onActivityPaused(Activity a) { }
+                @Override public void onActivityStopped(Activity a) { }
+                @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
+                @Override public void onActivityDestroyed(Activity a) { LISTENING.remove(a); }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void schedule(Activity activity) {
+        Handler handler = new Handler(Looper.getMainLooper());
+        for (long delay : new long[]{0, 300, 800, 1600, 3000, 5000}) {
+            handler.postDelayed(() -> apply(activity), delay);
+        }
+        try {
+            if (!Boolean.TRUE.equals(LISTENING.get(activity))) {
+                LISTENING.put(activity, Boolean.TRUE);
+                View decor = activity.getWindow().getDecorView();
+                decor.getViewTreeObserver().addOnGlobalLayoutListener(() -> apply(activity));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static synchronized void apply(Activity activity) {
+        if (applying) return;
+        long now = System.currentTimeMillis();
+        Long last = LAST_APPLY.get(activity);
+        if (last != null && now - last < 400) return;
+        LAST_APPLY.put(activity, now);
+        applying = true;
+        try {
+            doApply(activity);
+        } catch (Throwable ignored) {
+        } finally {
+            applying = false;
+        }
+    }
+
+    private static void doApply(Activity activity) {
+        View decor = activity.getWindow().getDecorView();
+        int rootH = decor.getHeight();
+        int rootW = decor.getWidth();
+        if (rootH == 0 || rootW == 0) return;
+
+        List<View> all = new ArrayList<>();
+        collect(decor, all, 0);
+
+        StringBuilder dump = new StringBuilder();
+        dump.append("glass-bar-dump v1 activity=").append(activity.getClass().getName())
+                .append(" root=").append(rootW).append('x').append(rootH)
+                .append(" night=").append(isNight(activity)).append('\n');
+
+        View best = null;
+        int bestScore = -1;
+        int bestLabels = 0;
+        boolean bestClassMatch = false;
+        List<View> composeViews = new ArrayList<>();
+
+        for (View v : all) {
+            if (OVERLAY_TAG.equals(v.getTag())) continue;
+            String cls = v.getClass().getName();
+            if (cls.contains("AndroidComposeView")) composeViews.add(v);
+            if (!(v instanceof ViewGroup) || v.getVisibility() != View.VISIBLE) continue;
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            int top = loc[1];
+            int h = v.getHeight();
+            int w = v.getWidth();
+            if (top < rootH / 2 || h < dp(activity, 36) || h > dp(activity, 170)
+                    || w < rootW * 0.55f) continue;
+            if (top + h < rootH - dp(activity, 180)) continue;
+
+            Set<String> labels = labelMatches(v);
+            String lower = (cls + " " + idName(v)).toLowerCase(Locale.ROOT);
+            boolean classMatch = cls.contains("BottomNavigationView")
+                    || cls.contains("NavigationBarView");
+            int score = labels.size() * 50;
+            if (classMatch) score += 120;
+            if (lower.contains("bottom")) score += 40;
+            if (lower.contains("navigation")) score += 40;
+            if (lower.contains("tab")) score += 20;
+            if (((ViewGroup) v).getChildCount() >= 2) score += 10;
+            if (score <= 0) continue;
+            dump.append("candidate score=").append(score)
+                    .append(" labels=").append(labels)
+                    .append(" class=").append(cls)
+                    .append(" id=").append(idName(v))
+                    .append(" bounds=[").append(loc[0]).append(',').append(top)
+                    .append(',').append(loc[0] + w).append(',').append(top + h).append(']')
+                    .append(" children=").append(((ViewGroup) v).getChildCount())
+                    .append('\n');
+            if (score > bestScore) {
+                bestScore = score;
+                best = v;
+                bestLabels = labels.size();
+                bestClassMatch = classMatch;
+            }
+        }
+        dump.append("composeViews=").append(composeViews.size())
+                .append(" bestScore=").append(bestScore).append('\n');
+
+        boolean applied = false;
+        int capsuleTop = -1;
+        if (best != null && bestScore >= 100 && (bestLabels >= 2 || bestClassMatch)) {
+            boolean wasStyled = Boolean.TRUE.equals(STYLED.get(best));
+            styleBar(activity, best);
+            STYLED.put(best, Boolean.TRUE);
+            removeOverlay(decor);
+            int[] loc = new int[2];
+            best.getLocationOnScreen(loc);
+            capsuleTop = loc[1];
+            dump.append("applied=view-pill class=").append(best.getClass().getName())
+                    .append(" id=").append(idName(best))
+                    .append(" bounds=").append(boundsOf(best)).append('\n');
+            applied = true;
+            // Only lift FABs on a later pass, once the capsule margins have
+            // laid out: an anchored FAB follows the bar by itself and must
+            // not be lifted twice.
+            if (wasStyled) liftFabs(activity, all, capsuleTop, dump);
+        }
+
+        if (!applied) {
+            Rect union = new Rect();
+            Set<String> found = new HashSet<>();
+            for (View compose : composeViews) {
+                AccessibilityNodeInfo root = null;
+                try {
+                    root = compose.createAccessibilityNodeInfo();
+                    if (root != null) scanSemantics(root, rootH, union, found, dump, 0);
+                } catch (Throwable ignored) {
+                } finally {
+                    if (root != null) root.recycle();
+                }
+            }
+            dump.append("semanticsLabels=").append(found)
+                    .append(" union=").append(union.toShortString()).append('\n');
+            if (found.size() >= 2 && !union.isEmpty()) {
+                installOverlay(activity, decor, union, rootW, rootH);
+                dump.append("applied=compose-capsule-overlay union=")
+                        .append(union.toShortString()).append('\n');
+                applied = true;
+            }
+        }
+
+        if (!applied) {
+            removeOverlay(decor);
+            dump.append("applied=none reason=no bottom bar found (graceful no-op)\n");
+            dump.append("== bottom region hierarchy ==\n");
+            for (View v : all) {
+                int[] loc = new int[2];
+                v.getLocationOnScreen(loc);
+                if (loc[1] > rootH * 0.55f && v.getHeight() > 0) {
+                    dump.append(v.getClass().getName())
+                            .append(" id=").append(idName(v))
+                            .append(" desc=").append(String.valueOf(v.getContentDescription()))
+                            .append(" bounds=[").append(loc[0]).append(',').append(loc[1])
+                            .append(',').append(loc[0] + v.getWidth()).append(',')
+                            .append(loc[1] + v.getHeight()).append("]\n");
+                }
+            }
+        }
+
+        if (dumpPatched()) writeDump(activity, dump.toString());
+    }
+
+    private static void scanSemantics(AccessibilityNodeInfo node, int rootH, Rect union,
+                                      Set<String> found, StringBuilder dump, int depth) {
+        if (node == null || depth > 24) return;
+        CharSequence text = node.getText();
+        CharSequence desc = node.getContentDescription();
+        String label = matchLabel(text != null ? text.toString() : null);
+        if (label == null) label = matchLabel(desc != null ? desc.toString() : null);
+        if (label != null) {
+            Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            if (bounds.top > rootH / 2 && bounds.height() > 0) {
+                found.add(label);
+                if (union.isEmpty()) union.set(bounds);
+                else union.union(bounds);
+                dump.append("semantics label=").append(label)
+                        .append(" bounds=").append(bounds.toShortString()).append('\n');
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                scanSemantics(child, rootH, union, found, dump, depth + 1);
+                child.recycle();
+            }
+        }
+    }
+
+    private static String matchLabel(String value) {
+        if (value == null) return null;
+        String v = value.trim().toLowerCase(Locale.ROOT);
+        for (String label : LABELS) {
+            if (v.equals(label) || v.startsWith(label + ",") || v.startsWith(label + " ")) {
+                return label;
+            }
+        }
+        return null;
+    }
+
+    private static Set<String> labelMatches(View root) {
+        Set<String> found = new HashSet<>();
+        List<View> views = new ArrayList<>();
+        collect(root, views, 0);
+        for (View v : views) {
+            String label = null;
+            if (v instanceof TextView) {
+                CharSequence t = ((TextView) v).getText();
+                if (t != null) label = matchLabel(t.toString());
+            }
+            if (label == null && v.getContentDescription() != null) {
+                label = matchLabel(v.getContentDescription().toString());
+            }
+            if (label != null) found.add(label);
+        }
+        return found;
+    }
+
+    /** Capsule fill: light, dark, or near-black when the theme ground is black. */
+    private static int capsuleColor(Activity activity) {
+        if (!isNight(activity)) return Color.argb(200, 244, 244, 248);
+        int ground = themeBackground(activity);
+        boolean black = ground != 0
+                && Color.red(ground) < 12 && Color.green(ground) < 12 && Color.blue(ground) < 12;
+        return black ? Color.argb(215, 18, 18, 20) : Color.argb(205, 34, 34, 40);
+    }
+
+    private static int themeBackground(Context context) {
+        try {
+            TypedValue value = new TypedValue();
+            if (context.getTheme().resolveAttribute(android.R.attr.colorBackground, value, true)) {
+                if (value.type >= TypedValue.TYPE_FIRST_COLOR_INT
+                        && value.type <= TypedValue.TYPE_LAST_COLOR_INT) {
+                    return value.data;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
+    /** Floating pill on the real bar View: margins, rounded, translucent. */
+    private static void styleBar(Activity activity, View bar) {
+        boolean night = isNight(activity);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(capsuleColor(activity));
+        float r = Math.max(dp(activity, 28), bar.getHeight() / 2f);
+        bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
+        bg.setStroke(Math.max(1, dp(activity, 1)),
+                night ? Color.argb(80, 255, 255, 255) : Color.argb(45, 0, 0, 0));
+        bar.setBackground(bg);
+        bar.setElevation(dp(activity, 12));
+        bar.setClipToOutline(true);
+
+        View parent = bar.getParent() instanceof View ? (View) bar.getParent() : null;
+        for (int i = 0; i < 2 && parent instanceof ViewGroup; i++) {
+            ((ViewGroup) parent).setClipChildren(false);
+            if (parent.getHeight() <= bar.getHeight() + dp(activity, 40)) {
+                parent.setBackgroundColor(Color.TRANSPARENT);
+            }
+            parent = parent.getParent() instanceof View ? (View) parent.getParent() : null;
+        }
+        ViewGroup.LayoutParams lp = bar.getLayoutParams();
+        if (lp instanceof MarginLayoutParams) {
+            MarginLayoutParams mlp = (MarginLayoutParams) lp;
+            mlp.leftMargin = dp(activity, 14);
+            mlp.rightMargin = dp(activity, 14);
+            mlp.bottomMargin = dp(activity, 12);
+            bar.setLayoutParams(mlp);
+        } else {
+            bar.setTranslationY(-dp(activity, 10));
+        }
+    }
+
+    /** Keep a floating action button clear above the capsule. */
+    private static void liftFabs(Activity activity, List<View> all, int capsuleTop,
+                                 StringBuilder dump) {
+        for (View v : all) {
+            if (v.getVisibility() != View.VISIBLE || Boolean.TRUE.equals(LIFTED.get(v))) continue;
+            String cls = v.getClass().getName();
+            String id = idName(v).toLowerCase(Locale.ROOT);
+            boolean fab = cls.contains("FloatingActionButton")
+                    || id.contains("fab") || id.contains("compose_button");
+            if (!fab) continue;
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            int bottom = loc[1] + v.getHeight();
+            int clear = capsuleTop - dp(activity, 8);
+            if (bottom > clear && loc[1] < capsuleTop + dp(activity, 80)) {
+                int lift = Math.min(bottom - clear, dp(activity, 80));
+                v.setTranslationY(v.getTranslationY() - lift);
+                LIFTED.put(v, Boolean.TRUE);
+                dump.append("fab lifted class=").append(cls)
+                        .append(" id=").append(idName(v))
+                        .append(" by=").append(lift).append('\n');
+            }
+        }
+    }
+
+    private static void installOverlay(Activity activity, View decor, Rect union,
+                                       int rootW, int rootH) {
+        if (!(decor instanceof ViewGroup)) return;
+        ViewGroup root = (ViewGroup) decor;
+        CapsuleOverlay overlay = null;
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            if (OVERLAY_TAG.equals(child.getTag()) && child instanceof CapsuleOverlay) {
+                overlay = (CapsuleOverlay) child;
+                break;
+            }
+        }
+        int top = Math.max(rootH / 2, union.top - dp(activity, 10));
+        int height = rootH - top;
+        if (overlay == null) {
+            overlay = new CapsuleOverlay(activity);
+            overlay.setTag(OVERLAY_TAG);
+            overlay.setClickable(false);
+            overlay.setFocusable(false);
+            overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            root.addView(overlay, new FrameLayout.LayoutParams(rootW, height));
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(rootW, height);
+        lp.topMargin = top;
+        overlay.setLayoutParams(lp);
+        int ground = themeBackground(activity);
+        overlay.configure(isNight(activity), ground, dp(activity, 14), dp(activity, 12),
+                dp(activity, 4));
+        overlay.bringToFront();
+    }
+
+    private static void removeOverlay(View decor) {
+        if (!(decor instanceof ViewGroup)) return;
+        ViewGroup root = (ViewGroup) decor;
+        for (int i = root.getChildCount() - 1; i >= 0; i--) {
+            if (OVERLAY_TAG.equals(root.getChildAt(i).getTag())) {
+                root.removeViewAt(i);
+            }
+        }
+    }
+
+    /**
+     * Non-clickable capsule drawn over a Compose bottom bar. Erases the
+     * flat strip outside the pill with the app background colour, then
+     * tints the pill translucent so icons/labels underneath stay sharp
+     * and readable. Touches fall through to the real bar.
+     */
+    public static final class CapsuleOverlay extends View {
+        private final Paint erasePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean night;
+        private int ground;
+        private int sideMargin;
+        private int bottomMargin;
+        private int topInset;
+
+        public CapsuleOverlay(Context context) {
+            super(context);
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            strokePaint.setStyle(Paint.Style.STROKE);
+        }
+
+        void configure(boolean night, int ground, int sideMargin, int bottomMargin,
+                       int topInset) {
+            this.night = night;
+            this.ground = ground;
+            this.sideMargin = sideMargin;
+            this.bottomMargin = bottomMargin;
+            this.topInset = topInset;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            RectF pill = new RectF(sideMargin, topInset, w - sideMargin, h - bottomMargin);
+            float radius = pill.height() / 2f;
+
+            int erase = ground != 0 ? Color.rgb(Color.red(ground), Color.green(ground),
+                    Color.blue(ground))
+                    : (night ? Color.rgb(8, 8, 10) : Color.rgb(255, 255, 255));
+            erasePaint.setColor(erase);
+            Path outside = new Path();
+            outside.addRect(0, 0, w, h, Path.Direction.CW);
+            Path pillPath = new Path();
+            pillPath.addRoundRect(pill, radius, radius, Path.Direction.CW);
+            outside.op(pillPath, Path.Op.DIFFERENCE);
+            canvas.drawPath(outside, erasePaint);
+
+            fillPaint.setColor(night ? Color.argb(96, 86, 86, 100)
+                    : Color.argb(72, 176, 182, 196));
+            fillPaint.setShadowLayer(dp(getContext(), 10), 0, dp(getContext(), 3),
+                    Color.argb(90, 0, 0, 0));
+            canvas.drawRoundRect(pill, radius, radius, fillPaint);
+
+            strokePaint.setStrokeWidth(Math.max(1f, dp(getContext(), 1)));
+            strokePaint.setColor(night ? Color.argb(110, 255, 255, 255)
+                    : Color.argb(70, 0, 0, 0));
+            canvas.drawRoundRect(pill, radius, radius, strokePaint);
+        }
+    }
+
+    private static String boundsOf(View v) {
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return "[" + loc[0] + "," + loc[1] + "," + (loc[0] + v.getWidth())
+                + "," + (loc[1] + v.getHeight()) + "]";
+    }
+
+    private static void collect(View v, List<View> out, int depth) {
+        if (depth > 16 || out.size() > 6000) return;
+        out.add(v);
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), out, depth + 1);
+        }
+    }
+
+    private static String idName(View v) {
+        try {
+            if (v.getId() == View.NO_ID) return "none";
+            return v.getResources().getResourceEntryName(v.getId());
+        } catch (Throwable ignored) {
+            return String.valueOf(v.getId());
+        }
+    }
+
+    private static boolean isNight(Context context) {
+        int mode = context.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private static int dp(Context context, int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static void writeDump(Context context, String text) {
+        try {
+            File dir = context.getExternalFilesDir(null);
+            if (dir == null) dir = context.getFilesDir();
+            File file = new File(dir, DUMP_FILE);
+            try (FileWriter writer = new FileWriter(file, false)) {
+                writer.write(text);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+}
