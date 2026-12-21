@@ -177,8 +177,6 @@ public final class GlassBar {
                 || bar.getVisibility() != View.VISIBLE) return false;
         if (bar.getBackground() != OUR_BG.get(bar)) return false;
         if (!Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))) return false;
-        if (bar.getPaddingTop() != dp(activity, 8)
-                || bar.getPaddingBottom() != dp(activity, 2)) return false;
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
         if (lp == null || lp.height != dp(activity, 62)) return false;
         if (lp instanceof MarginLayoutParams) {
@@ -423,7 +421,7 @@ public final class GlassBar {
                     }
                 }
             }
-            if (attempts > 14) {
+            if (attempts > 40) {
                 // Give up for this load; close the drawer we opened.
                 if (Boolean.TRUE.equals(AI_DRAWER.get(activity))) {
                     for (View v : all) {
@@ -604,9 +602,7 @@ public final class GlassBar {
         if (Boolean.TRUE.equals(STYLED.get(bar))
                 && Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))
                 && bar.getBackground() == OUR_BG.get(bar)
-                && marginsOk
-                && bar.getPaddingTop() == dp(activity, 8)
-                && bar.getPaddingBottom() == dp(activity, 2)) {
+                && marginsOk) {
             STYLED_BAR.put(activity, bar);
             return;
         }
