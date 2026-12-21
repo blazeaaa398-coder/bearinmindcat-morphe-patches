@@ -23,12 +23,14 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Choreographer;
 import android.view.ViewGroup.MarginLayoutParams;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.File;
@@ -500,7 +502,7 @@ public final class GlassBar {
                 && Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))
                 && bar.getBackground() == OUR_BG.get(bar)
                 && marginsOk
-                && bar.getPaddingTop() == dp(activity, 2)
+                && bar.getPaddingTop() == dp(activity, 8)
                 && bar.getPaddingBottom() == dp(activity, 2)) {
             STYLED_BAR.put(activity, bar);
             return;
@@ -530,11 +532,16 @@ public final class GlassBar {
             parent = parent.getParent() instanceof View ? (View) parent.getParent() : null;
         }
         // Compact Telegram/YouTube height: tighter padding, smaller labels.
-        bar.setPadding(bar.getPaddingLeft(), dp(activity, 2),
+        // Extra top padding centres the icons vertically in the capsule:
+        // device verdict 1.0.11 was icons sitting slightly high.
+        bar.setPadding(bar.getPaddingLeft(), dp(activity, 8),
                 bar.getPaddingRight(), dp(activity, 2));
         List<View> inner = new ArrayList<>();
         collect(bar, inner, 0);
         for (View child : inner) {
+            if (child instanceof LinearLayout) {
+                ((LinearLayout) child).setGravity(Gravity.CENTER_VERTICAL);
+            }
             child.setPadding(child.getPaddingLeft(), Math.min(child.getPaddingTop(), dp(activity, 2)),
                     child.getPaddingRight(), Math.min(child.getPaddingBottom(), dp(activity, 2)));
             if (child instanceof TextView) {

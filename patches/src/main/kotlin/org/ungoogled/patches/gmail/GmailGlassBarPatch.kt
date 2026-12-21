@@ -63,7 +63,7 @@ val gmailGlassBarPatch = bytecodePatch(
 }
 
 /**
- * Diagnostic dump for the glass bar, on by default: rewrites the extension's
+ * Diagnostic dump for the glass bar, off by default: rewrites the extension's
  * dumpPatched() marker to true, so the bottom-area view hierarchy is written
  * to Downloads/gmail-glass-dump.txt via MediaStore (no new permission), with a copy in the app's external files folder. Local file only.
  */
@@ -73,7 +73,7 @@ val gmailGlassBarDiagnosticDumpPatch = bytecodePatch(
     description = "Writes gmail-glass-dump.txt to the Downloads folder with " +
         "the bottom bar hierarchy and scroll geometry log, so a failed glass bar can be " +
         "fixed from evidence. Local file only, nothing is sent anywhere.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_GMAIL)
     dependsOn(gmailGlassBarPatch)
