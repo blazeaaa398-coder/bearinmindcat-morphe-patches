@@ -92,7 +92,7 @@ val mapsGlassBarDiagnosticDumpPatch = bytecodePatch(
 val mapsdayNightIconPatch = resourcePatch(
     name = "Day/night app icon",
     description = "Original Google launcher icon with a white background in light mode " +
-        "and a dark grey gradient background in dark mode, like system night icons. " +
+        "and a pure black background in dark mode. " +
         "Same icon, colour follows the system theme.",
     default = true,
 ) {
@@ -126,9 +126,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                     "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
                     "android:shape=\"rectangle\">\n" +
-                    "    <gradient android:type=\"linear\" android:angle=\"270\" " +
-                        "android:startColor=\"#2B2B30\" android:centerColor=\"#17171B\" " +
-                        "android:endColor=\"#0A0A0C\" />\n</shape>\n",
+                    "    <solid android:color=\"#000000\" />\n</shape>\n",
             )
             var done = 0
             for ((type, name) in icons) {
@@ -187,8 +185,8 @@ val mapsdayNightIconPatch = resourcePatch(
                                     // background (incl. pin centre). Fade
                                     // alpha by whiteness so anti-aliased
                                     // pin edges stay clean on black.
-                                    if (lo > 175 && hi - lo < 45) {
-                                        val keep = ((255 - lo) * 255 / 80).coerceIn(0, 255)
+                                    if (lo > 130 && hi - lo < 60) {
+                                        val keep = if (lo > 190) 0 else ((190 - lo) * 255 / 60).coerceIn(0, 255)
                                         out[i] = ((a * keep / 255) shl 24) or (c and 0xffffff)
                                     }
                                 }
@@ -222,7 +220,7 @@ val mapsdayNightIconPatch = resourcePatch(
                                             else -> null
                                         }
                                         val nearWhite = rgb != null &&
-                                            rgb.chunked(2).all { it.toInt(16) > 200 }
+                                            rgb.chunked(2).all { it.toInt(16) > 140 }
                                         if (nearWhite) "" else m.value
                                     }
                                     if (stripped != xml) {
@@ -241,9 +239,10 @@ val mapsdayNightIconPatch = resourcePatch(
                 } catch (ignored: Exception) {
                     // Cosmetic: keep the copied foreground on any surprise.
                 }
-                foreground = foreground.replace(
-                    Regex("\\s+android:inset(?:Left|Right|Top|Bottom)?=\"[^\"]*\""), "",
-                )
+                // Keep the original foreground inset: stripping it
+                // (1.0.19) enlarged the foreground layer and left a
+                // visible square inside the night icon (1.0.20
+                // screenshot). Pure black background, day untouched.
                 val nightDir = if (type == "mipmap") "mipmap-night-anydpi" else "drawable-night-anydpi"
                 java.io.File(res, nightDir).mkdirs()
                 java.io.File(res, "$nightDir/$name.xml").writeText(
@@ -281,9 +280,7 @@ val mapsdayNightIconPatch = resourcePatch(
                             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                                 "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
                                 "android:shape=\"rectangle\">\n" +
-                                "    <gradient android:type=\"linear\" android:angle=\"270\" " +
-                        "android:startColor=\"#2B2B30\" android:centerColor=\"#17171B\" " +
-                        "android:endColor=\"#0A0A0C\" />\n</shape>\n",
+                                "    <solid android:color=\"#000000\" />\n</shape>\n",
                         )
                     }
                 }
