@@ -355,7 +355,7 @@ public final class GlassBar {
             dump.append("styledBar=").append(sb == null ? "none" : sb.getClass().getName()
                     + " bounds=" + boundsOf(sb) + " paddingTop=" + sb.getPaddingTop()
                     + " paddingBottom=" + sb.getPaddingBottom()).append('\n');
-            dump.append("allInboxesPending=").append(allInboxesPending(activity)).append('\n');
+            dump.append("allInboxesPending=").append(allInboxesPending(activity)).append(" attempts=").append(AI_ATTEMPTS.get(activity)).append(" drawerOpen=").append(drawerOpen(all)).append('\n');
             dump.append("== scroll geometry log ==\n").append(SCROLL_LOG);
             String dumpText = dump.toString();
             if (!dumpText.equals(LAST_DUMP.get(activity))) {
@@ -373,6 +373,37 @@ public final class GlassBar {
      * the drawer (view or Compose semantics). Notification/deep-link
      * opens are left alone. No data leaves the device.
      */
+    private static boolean inDrawer(View v) {
+        View cur=v;
+        for(int i=0;i<6 && cur!=null;i++){
+            String id=idName(cur);
+            if(id.contains("hub_drawer")||id.contains("label_view")||id.contains("drawer")) return true;
+            cur=cur.getParent() instanceof View?(View)cur.getParent():null;
+        }
+        return false;
+    }
+    private static boolean drawerOpen(List<View> all){
+        for(View v:all){ if(idName(v).contains("hub_drawer_label_container")){int[] l=new int[2];v.getLocationOnScreen(l); if(l[0]>=-40) return true;} }
+        return false;
+    }
+    private static void closeDrawer(Activity a,List<View> all){
+        for(View v:all){
+            View cur=v;
+            for(int i=0;i<8 && cur!=null;i++){
+                if(cur.getClass().getName().contains("DrawerLayout")){
+                    try{cur.getClass().getMethod("closeDrawers").invoke(cur);return;}catch(Throwable ignored){}
+                }
+                cur=cur.getParent() instanceof View?(View)cur.getParent():null;
+            }
+        }
+        for(View v:all){
+            String d=v.getContentDescription()!=null?v.getContentDescription().toString().toLowerCase(Locale.ROOT):"";
+            if(d.contains("close drawer")||d.contains("close navigation")){v.performClick();return;}
+        }
+    }
+    private static View clickableAncestor(View v){
+        View t=v; while(t!=null && !t.isClickable() && t.getParent() instanceof View) t=(View)t.getParent(); return t;
+    }
     private static void restoreAllInboxes(Activity activity, List<View> all) {
         if (Boolean.TRUE.equals(AI_DONE.get(activity))) return;
         try {
@@ -382,75 +413,70 @@ public final class GlassBar {
             if (lastTry != null && now - lastTry < 300) return;
             AI_LAST_TRY.put(activity, now);
             int attempts = AI_ATTEMPTS.get(activity) == null ? 0 : AI_ATTEMPTS.get(activity);
-            attempts++;
-            AI_ATTEMPTS.put(activity, attempts);
-            // Already showing All inboxes (header near the top, on
-            // screen): done. This is also the verification that a
-            // previous drawer click actually took effect; a click on
-            // the off-screen drawer item returns true but Gmail
-            // ignores it, which is why All inboxes never opened by
-            // itself (device report 2026-12-21, 1.0.15).
+            attempts++; AI_ATTEMPTS.put(activity, attempts);
             int rootH = activity.getWindow().getDecorView().getHeight();
+            boolean open = drawerOpen(all);
+            // Header verification ONLY outside drawer. 1.0.16 bug: drawer
+            // "All inboxes" item near top matched header check, marked done
+            // before clicking, drawer stayed open, Primary stayed selected.
             for (View v : all) {
                 if (v instanceof TextView && ((TextView) v).getText() != null
                         && isAllInboxes(((TextView) v).getText().toString())
-                        && onScreen(v)) {
-                    int[] loc = new int[2];
-                    v.getLocationOnScreen(loc);
-                    if (rootH == 0 || loc[1] < rootH * 0.35f) {
-                        AI_DONE.put(activity, Boolean.TRUE);
-                        return;
+                        && onScreen(v) && !inDrawer(v)) {
+                    int[] loc = new int[2]; v.getLocationOnScreen(loc);
+                    if ((rootH == 0 || loc[1] < rootH * 0.35f) && !open) {
+                        AI_DONE.put(activity, Boolean.TRUE); return;
                     }
                 }
             }
-            // A click is in flight: give Gmail time to switch and the
-            // header check above to confirm before clicking again.
             Long clickAt = AI_CLICK_AT.get(activity);
-            if (clickAt != null && now - clickAt < 1800) return;
-            // Exact All inboxes first, All mail only as fallback.
-            for (int pass = 0; pass < 2; pass++) {
+            if (clickAt != null && now - clickAt < 1800) {
+                if (open && now - clickAt > 350) closeDrawer(activity, all);
+                return;
+            }
+            // Phase 1 (no visible drawer): accessibility click on the
+            // off-screen drawer item. performClick was ignored (1.0.15);
+            // ACTION_CLICK goes through accessibility dispatch instead.
+            if (!open && attempts <= 8) {
                 for (View v : all) {
                     String text = v instanceof TextView && ((TextView) v).getText() != null
                             ? ((TextView) v).getText().toString() : "";
                     String desc = v.getContentDescription() != null
                             ? v.getContentDescription().toString() : "";
-                    boolean match = pass == 0
-                            ? (isAllInboxes(text) || isAllInboxes(desc))
-                            : (isAllMail(text) || isAllMail(desc));
-                    if (!match) continue;
-                    // Only click what is actually on screen. The closed
-                    // drawer's items sit off-screen (x < 0 in dumps);
-                    // clicking them is a silent no-op in Gmail.
-                    if (!onScreen(v)) continue;
-                    View target = v;
-                    while (target != null && !target.isClickable()
-                            && target.getParent() instanceof View) {
-                        target = (View) target.getParent();
-                    }
-                    if (target != null && target.performClick()) {
-                        // Not done yet: verified by the header check on
-                        // a later pass, retried if it never appears.
-                        AI_CLICK_AT.put(activity, now);
-                        AI_DRAWER.remove(activity);
-                        return;
+                    if (!isAllInboxes(text) && !isAllInboxes(desc)) continue;
+                    View target = clickableAncestor(v);
+                    if (target != null && target.performAccessibilityAction(
+                            AccessibilityNodeInfo.ACTION_CLICK, null)) {
+                        AI_CLICK_AT.put(activity, now); return;
                     }
                 }
-                if (pass == 0) {
-                    for (View v : all) {
-                        if (!v.getClass().getName().contains("AndroidComposeView")) continue;
-                        AccessibilityNodeInfo rootNode = null;
-                        try {
-                            rootNode = v.createAccessibilityNodeInfo();
-                            if (rootNode != null && clickSemantics(rootNode, 0)) {
-                                AI_DONE.put(activity, Boolean.TRUE);
-                                return;
-                            }
-                        } catch (Throwable ignored) {
-                        } finally { if (rootNode != null) rootNode.recycle(); }
-                    }
-                }
+                return; // wait for verification; drawer opens only if this fails
             }
-            if (attempts >= 2 && !Boolean.TRUE.equals(AI_DRAWER.get(activity))) {
+            // Phase 2: visible drawer fallback.
+            if (open) {
+                for (int pass = 0; pass < 2; pass++) {
+                    for (View v : all) {
+                        String text = v instanceof TextView && ((TextView) v).getText() != null
+                                ? ((TextView) v).getText().toString() : "";
+                        String desc = v.getContentDescription() != null
+                                ? v.getContentDescription().toString() : "";
+                        boolean match = pass == 0 ? (isAllInboxes(text) || isAllInboxes(desc))
+                                : (isAllMail(text) || isAllMail(desc));
+                        if (!match || !onScreen(v)) continue;
+                        View target = clickableAncestor(v);
+                        if (target != null && target.performClick()) {
+                            AI_CLICK_AT.put(activity, now);
+                            // Close after select; verified by header next passes.
+                            new Handler(Looper.getMainLooper()).postDelayed(
+                                    () -> { try { List<View> a2=new ArrayList<>();
+                                        collect(activity.getWindow().getDecorView(),a2,0);
+                                        if (drawerOpen(a2)) closeDrawer(activity,a2);
+                                    } catch(Throwable ignored){} }, 400);
+                            return;
+                        }
+                    }
+                }
+            } else if (!Boolean.TRUE.equals(AI_DRAWER.get(activity))) {
                 for (View v : all) {
                     String desc = v.getContentDescription() != null
                             ? v.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
@@ -462,17 +488,7 @@ public final class GlassBar {
                 }
             }
             if (attempts > 80) {
-                // Give up for this load; close the drawer we opened.
-                if (Boolean.TRUE.equals(AI_DRAWER.get(activity))) {
-                    for (View v : all) {
-                        String desc = v.getContentDescription() != null
-                                ? v.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
-                        if (desc.contains("close drawer") || desc.contains("close navigation")) {
-                            v.performClick();
-                            break;
-                        }
-                    }
-                }
+                if (open) closeDrawer(activity, all);
                 AI_DONE.put(activity, Boolean.TRUE);
             }
         } catch (Throwable ignored) {
