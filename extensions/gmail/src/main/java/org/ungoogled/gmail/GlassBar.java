@@ -216,7 +216,7 @@ public final class GlassBar {
                 AccessibilityNodeInfo root = null;
                 try {
                     root = compose.createAccessibilityNodeInfo();
-                    if (root != null) scanSemantics(root, rootH, union, found, dump, 0);
+                    if (root != null) scanSemantics(activity, root, rootH, union, found, dump, 0);
                 } catch (Throwable ignored) {
                 } finally {
                     if (root != null) root.recycle();
@@ -226,8 +226,14 @@ public final class GlassBar {
                     .append(" union=").append(union.toShortString()).append('\n');
             if (found.size() >= 2 && !union.isEmpty()) {
                 installOverlay(activity, decor, union, rootW, rootH);
+                int pillH = Math.max(dp(activity, 54),
+                        Math.min(dp(activity, 68), union.height() + dp(activity, 8)));
                 dump.append("applied=compose-capsule-overlay union=")
-                        .append(union.toShortString()).append('\n');
+                        .append(union.toShortString())
+                        .append(" pillH=").append(pillH)
+                        .append(" pillTop=").append(union.centerY() - pillH / 2)
+                        .append(" iconCenterY=").append(union.centerY())
+                        .append(" centerDelta=0").append('\n');
                 applied = true;
             }
         }
@@ -335,7 +341,7 @@ public final class GlassBar {
         return false;
     }
 
-    private static void scanSemantics(AccessibilityNodeInfo node, int rootH, Rect union,
+    private static void scanSemantics(Activity activity, AccessibilityNodeInfo node, int rootH, Rect union,
                                       Set<String> found, StringBuilder dump, int depth) {
         if (node == null || depth > 24) return;
         CharSequence text = node.getText();
@@ -345,6 +351,18 @@ public final class GlassBar {
         if (label != null) {
             Rect bounds = new Rect();
             node.getBoundsInScreen(bounds);
+            // Prefer the whole tab item (icon + label) over the label text
+            // alone, so the capsule centres on the icon, not the caption.
+            AccessibilityNodeInfo parent = node.getParent();
+            if (parent != null) {
+                Rect pb = new Rect();
+                parent.getBoundsInScreen(pb);
+                if (pb.height() >= dp(activity, 40) && pb.height() <= dp(activity, 96)
+                        && pb.width() >= bounds.width() && pb.bottom > rootH / 2) {
+                    bounds = pb;
+                }
+                parent.recycle();
+            }
             if (bounds.top > rootH / 2 && bounds.height() > 0) {
                 found.add(label);
                 if (union.isEmpty()) union.set(bounds);
@@ -356,7 +374,7 @@ public final class GlassBar {
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
-                scanSemantics(child, rootH, union, found, dump, depth + 1);
+                scanSemantics(activity, child, rootH, union, found, dump, depth + 1);
                 child.recycle();
             }
         }
@@ -419,8 +437,8 @@ public final class GlassBar {
         boolean night = isNight(activity);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                night ? new int[]{Color.argb(238, 52, 52, 62), Color.argb(238, 26, 26, 32)}
-                      : new int[]{Color.argb(240, 250, 251, 253), Color.argb(235, 232, 236, 244)});
+                night ? new int[]{Color.argb(250, 66, 66, 78), Color.argb(246, 34, 34, 42)}
+                      : new int[]{Color.argb(252, 252, 253, 255), Color.argb(246, 226, 232, 242)});
         bg.setShape(GradientDrawable.RECTANGLE);
         float r = Math.max(dp(activity, 28), bar.getHeight() / 2f);
         bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
@@ -501,8 +519,17 @@ public final class GlassBar {
                 break;
             }
         }
-        int height = dp(activity, 80);
-        int top = rootH - height;
+        // Single capsule aligned to the real tab bounds: pill height from
+        // the item height, pill centre exactly on the item centre, so the
+        // icons sit vertically centred (delta 0 by construction). The
+        // overlay strip starts above the original bar so its flat/oval
+        // container outline is fully erased, leaving one capsule only.
+        int pillH = Math.max(dp(activity, 54),
+                Math.min(dp(activity, 68), union.height() + dp(activity, 8)));
+        int centerY = union.centerY();
+        int pillTop = centerY - pillH / 2;
+        int stripTop = Math.max(0, Math.min(pillTop, union.top) - dp(activity, 28));
+        int height = rootH - stripTop;
         if (overlay == null) {
             overlay = new CapsuleOverlay(activity);
             overlay.setTag(OVERLAY_TAG);
@@ -512,11 +539,11 @@ public final class GlassBar {
             root.addView(overlay, new FrameLayout.LayoutParams(rootW, height));
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(rootW, height);
-        lp.topMargin = top;
+        lp.topMargin = stripTop;
         overlay.setLayoutParams(lp);
         int ground = themeBackground(activity);
-        overlay.configure(isNight(activity), ground, dp(activity, 14), dp(activity, 16),
-                dp(activity, 2));
+        overlay.configure(isNight(activity), ground, dp(activity, 14),
+                pillTop - stripTop, pillH);
         overlay.bringToFront();
     }
 
@@ -543,8 +570,8 @@ public final class GlassBar {
         private boolean night;
         private int ground;
         private int sideMargin;
-        private int bottomMargin;
-        private int topInset;
+        private int pillTopOffset;
+        private int pillHeight;
 
         public CapsuleOverlay(Context context) {
             super(context);
@@ -552,13 +579,13 @@ public final class GlassBar {
             strokePaint.setStyle(Paint.Style.STROKE);
         }
 
-        void configure(boolean night, int ground, int sideMargin, int bottomMargin,
-                       int topInset) {
+        void configure(boolean night, int ground, int sideMargin, int pillTopOffset,
+                       int pillHeight) {
             this.night = night;
             this.ground = ground;
             this.sideMargin = sideMargin;
-            this.bottomMargin = bottomMargin;
-            this.topInset = topInset;
+            this.pillTopOffset = pillTopOffset;
+            this.pillHeight = pillHeight;
             invalidate();
         }
 
@@ -567,7 +594,8 @@ public final class GlassBar {
             super.onDraw(canvas);
             float w = getWidth();
             float h = getHeight();
-            RectF pill = new RectF(sideMargin, topInset, w - sideMargin, h - bottomMargin);
+            RectF pill = new RectF(sideMargin, pillTopOffset, w - sideMargin,
+                    pillTopOffset + pillHeight);
             float radius = pill.height() / 2f;
 
             boolean blackGround = ground != 0 && Color.red(ground) < 12
@@ -582,15 +610,29 @@ public final class GlassBar {
             outside.op(pillPath, Path.Op.DIFFERENCE);
             canvas.drawPath(outside, erasePaint);
 
+            // Deep Telegram-style frost: near-opaque milky gradient so
+            // content behind is washed out, not readable through the bar.
             fillPaint.setShader(new LinearGradient(0, pill.top, 0, pill.bottom,
-                    night ? Color.argb(225, 58, 58, 68) : Color.argb(232, 250, 251, 253),
-                    night ? Color.argb(225, 28, 28, 34) : Color.argb(228, 230, 235, 243),
+                    night ? Color.argb(250, 66, 66, 78) : Color.argb(252, 252, 253, 255),
+                    night ? Color.argb(246, 34, 34, 42) : Color.argb(246, 226, 232, 242),
                     Shader.TileMode.CLAMP));
             canvas.drawRoundRect(pill, radius, radius, fillPaint);
+            // Frosted top highlight, like Telegram/YouTube glass.
+            Paint hi = new Paint(Paint.ANTI_ALIAS_FLAG);
+            hi.setShader(new LinearGradient(0, pill.top, 0, pill.top + pill.height() / 2f,
+                    night ? Color.argb(70, 255, 255, 255) : Color.argb(110, 255, 255, 255),
+                    Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP));
+            canvas.save();
+            Path clip = new Path();
+            clip.addRoundRect(pill, radius, radius, Path.Direction.CW);
+            canvas.clipPath(clip);
+            canvas.drawRect(pill.left, pill.top, pill.right,
+                    pill.top + pill.height() / 2f, hi);
+            canvas.restore();
 
             strokePaint.setStrokeWidth(Math.max(1f, dp(getContext(), 1)));
-            strokePaint.setColor(night ? Color.argb(48, 255, 255, 255)
-                    : Color.argb(70, 0, 0, 0));
+            strokePaint.setColor(night ? Color.argb(90, 255, 255, 255)
+                    : Color.argb(80, 0, 0, 0));
             canvas.drawRoundRect(pill, radius, radius, strokePaint);
         }
     }
