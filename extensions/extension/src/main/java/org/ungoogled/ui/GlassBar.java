@@ -19,6 +19,7 @@ import android.os.Looper;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Choreographer;
 import android.view.ViewGroup.MarginLayoutParams;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
@@ -66,7 +67,11 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> LAST_APPLY = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> STYLED = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> LIFTED = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, WeakReference<View>> COMPOSE = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, java.util.List<WeakReference<View>>> COMPOSE_VIEWS = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Integer> LAST_PILL_TOP = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> LAST_MOVE_AT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> FRAME_LOOP = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> SETTLE_TOKEN = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> TRACKING = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> LAST_NIGHT = new WeakHashMap<>();
     private static boolean installed;
@@ -90,7 +95,7 @@ public final class GlassBar {
                 @Override public void onActivityCreated(Activity a, Bundle b) { }
                 @Override public void onActivityStarted(Activity a) { }
                 @Override public void onActivityResumed(Activity a) { schedule(a); }
-                @Override public void onActivityPaused(Activity a) { }
+                @Override public void onActivityPaused(Activity a) { FRAME_LOOP.put(a, Boolean.FALSE); }
                 @Override public void onActivityStopped(Activity a) { }
                 @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
                 @Override public void onActivityDestroyed(Activity a) { LISTENING.remove(a); }
@@ -119,6 +124,7 @@ public final class GlassBar {
                     // capsule glued to the real tab bounds.
                     decor.getViewTreeObserver().addOnPreDrawListener(() -> {
                         trackBar(activity);
+                        scheduleSettle(activity);
                         return true;
                     });
                 }
@@ -171,7 +177,6 @@ public final class GlassBar {
             String cls = v.getClass().getName();
             if (cls.contains("AndroidComposeView")) {
                 composeViews.add(v);
-                COMPOSE.put(activity, new WeakReference<>(v));
             }
             if (!(v instanceof ViewGroup) || v.getVisibility() != View.VISIBLE) continue;
             int[] loc = new int[2];
@@ -209,6 +214,9 @@ public final class GlassBar {
                 bestClassMatch = classMatch;
             }
         }
+        java.util.List<WeakReference<View>> refs = new ArrayList<>();
+        for (View cv : composeViews) refs.add(new WeakReference<>(cv));
+        COMPOSE_VIEWS.put(activity, refs);
         dump.append("composeViews=").append(composeViews.size())
                 .append(" bestScore=").append(bestScore).append('\n');
 
@@ -542,19 +550,30 @@ public final class GlassBar {
     }
 
     /**
-     * Same-frame scroll tracking. Runs in pre-draw; only scans semantics
-     * while a capsule exists. If the bar is translated away/hidden by a
-     * scroll, the capsule follows it or hides with it instead of lagging
-     * behind and snapping on the next throttled layout pass.
+     * Same-frame scroll tracking, v2. Root causes of the remaining slip
+     * after 1.0.7, from the device screenshots (capsule dropped ~35dp
+     * below the icons, double outline, light and dark):
+     *  1. Tracking scanned only ONE ComposeView, the last one found in
+     *     the hierarchy. Gmail hosts several ComposeViews (list, search,
+     *     drawer, bar); when the stored one was not the bar's, semantics
+     *     came back empty and the capsule kept its last translated
+     *     geometry forever. Now every ComposeView is scanned and merged.
+     *  2. Pre-draw tracking stops when frames stop. The final settle of
+     *     the hide/show translate could land after the last pre-draw,
+     *     leaving stale geometry on screen. Now movement starts a
+     *     Choreographer loop (callbacks run before draw traversal, so
+     *     invalidate lands in the same frame) that follows for 1.2s
+     *     after the last movement, plus a debounced settle check.
+     *  3. The hide threshold hid the capsule while icons were still
+     *     visible; now it follows until the tab tops leave the screen.
      */
     private static void trackBar(Activity activity) {
         try {
             View decor = activity.getWindow().getDecorView();
             CapsuleOverlay overlay = findOverlay(decor);
             if (overlay == null) return;
-            WeakReference<View> ref = COMPOSE.get(activity);
-            View compose = ref != null ? ref.get() : null;
-            if (compose == null) return;
+            java.util.List<WeakReference<View>> refs = COMPOSE_VIEWS.get(activity);
+            if (refs == null || refs.isEmpty()) return;
             int rootH = decor.getHeight();
             int rootW = decor.getWidth();
             if (rootH == 0 || rootW == 0) return;
@@ -562,28 +581,44 @@ public final class GlassBar {
             ITEMS.clear();
             SELECTED.setEmpty();
             Set<String> found = new HashSet<>();
-            AccessibilityNodeInfo rootNode = null;
-            try {
-                rootNode = compose.createAccessibilityNodeInfo();
-                if (rootNode != null) {
-                    scanSemantics(activity, rootNode, rootH, union, found,
-                            new StringBuilder(), 0);
+            for (WeakReference<View> ref : refs) {
+                View compose = ref.get();
+                if (compose == null) continue;
+                AccessibilityNodeInfo rootNode = null;
+                try {
+                    rootNode = compose.createAccessibilityNodeInfo();
+                    if (rootNode != null) {
+                        scanSemantics(activity, rootNode, rootH, union, found,
+                                new StringBuilder(), 0);
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (rootNode != null) rootNode.recycle();
                 }
-            } finally {
-                if (rootNode != null) rootNode.recycle();
             }
             if (found.size() < 2 || union.isEmpty()) {
-                // Transient semantics loss (theme switch, scroll churn):
-                // keep last geometry instead of flashing the stock bar.
+                // Semantics lost (bar hidden/removed): hide with it
+                // instead of leaving a dropped capsule on screen. A
+                // later apply pass reinstalls when the bar returns.
+                if (overlay.getVisibility() != View.INVISIBLE) {
+                    overlay.setVisibility(View.INVISIBLE);
+                }
                 return;
             }
-            if (union.centerY() > rootH - dp(activity, 20)) {
+            if (union.top > rootH - dp(activity, 8)) {
                 if (overlay.getVisibility() != View.INVISIBLE) {
                     overlay.setVisibility(View.INVISIBLE);
                 }
                 return;
             }
             int[] g = pillGeometry(activity, union, new ArrayList<>(ITEMS), rootW);
+            Integer lastTop = LAST_PILL_TOP.get(activity);
+            if (lastTop == null || lastTop != g[2]) {
+                LAST_PILL_TOP.put(activity, g[2]);
+                LAST_MOVE_AT.put(activity, System.currentTimeMillis());
+                startFrameLoop(activity);
+                scheduleSettle(activity);
+            }
             if (overlay.getVisibility() != View.VISIBLE) {
                 overlay.setVisibility(View.VISIBLE);
             }
@@ -591,6 +626,47 @@ public final class GlassBar {
                     g[0], g[1], g[2], g[3], g[4], new Rect(SELECTED));
         } catch (Throwable ignored) {
         }
+    }
+
+    /** Per-frame follow while the bar is moving; stops 1.2s after settle. */
+    private static void startFrameLoop(Activity activity) {
+        if (Boolean.TRUE.equals(FRAME_LOOP.get(activity))) return;
+        FRAME_LOOP.put(activity, Boolean.TRUE);
+        Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+            @Override public void doFrame(long frameTimeNanos) {
+                if (!Boolean.TRUE.equals(FRAME_LOOP.get(activity))) return;
+                trackBar(activity);
+                Long moved = LAST_MOVE_AT.get(activity);
+                if (moved != null
+                        && System.currentTimeMillis() - moved < 1200) {
+                    Choreographer.getInstance().postFrameCallback(this);
+                } else {
+                    FRAME_LOOP.put(activity, Boolean.FALSE);
+                    scheduleSettle(activity);
+                }
+            }
+        });
+    }
+
+    /** Debounced final-position check after scroll/animation frames end. */
+    private static void scheduleSettle(Activity activity) {
+        long token = System.currentTimeMillis();
+        SETTLE_TOKEN.put(activity, token);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            Long current = SETTLE_TOKEN.get(activity);
+            if (current != null && current == token) {
+                trackBar(activity);
+                // If semantics were lost, a fresh apply pass rediscovers
+                // the bar and its ComposeViews instead of staying stale.
+                View decor = activity.getWindow().getDecorView();
+                CapsuleOverlay overlay = findOverlay(decor);
+                if (overlay != null
+                        && overlay.getVisibility() != View.VISIBLE) {
+                    LAST_APPLY.remove(activity);
+                    apply(activity);
+                }
+            }
+        }, 380);
     }
 
     private static void removeOverlay(View decor) {
