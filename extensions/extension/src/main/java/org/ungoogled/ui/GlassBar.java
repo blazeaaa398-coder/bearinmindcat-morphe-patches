@@ -153,8 +153,10 @@ public final class GlassBar {
     }
 
     private static boolean capsuleIntact(Activity activity, View bar, boolean night) {
-        if (bar == null || bar.getParent() == null || !bar.isAttachedToWindow()
-                || bar.getVisibility() != View.VISIBLE) return false;
+        // Visibility is NOT checked: hiding/translating the bar while
+        // scrolling must not trigger a full hierarchy scan per layout
+        // pass (120fps scroll throttle). Hidden but styled = intact.
+        if (bar == null || bar.getParent() == null || !bar.isAttachedToWindow()) return false;
         if (bar.getBackground() != OUR_BG.get(bar)) return false;
         if (!Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))) return false;
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
