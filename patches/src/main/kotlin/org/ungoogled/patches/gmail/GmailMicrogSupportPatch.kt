@@ -25,7 +25,6 @@ import org.ungoogled.patches.gmail.GmailConstants.GMAIL_EXTENSION
 import org.ungoogled.patches.shared.MicrogRe
 import org.ungoogled.patches.shared.keepIconAndNameOption
 import org.ungoogled.patches.shared.keepsIconAndName
-import org.ungoogled.patches.shared.microgBadge
 import org.ungoogled.patches.shared.microgPackageName
 import org.ungoogled.patches.shared.microgPackageNameOption
 import org.w3c.dom.Document
@@ -39,10 +38,9 @@ private const val MICROG_GMAIL_DEFAULT = "org.ungoogled.android.gm.microg"
 private var microgGmail = MICROG_GMAIL_DEFAULT
 /** Gmail's signing certificate (SHA-1, the legacy signer, the same as Maps'), which microG reports to Google for this app. */
 private const val STOCK_CERT_SHA1 = "38918a453d07199354f8b19af05ec6562ced5788"
-private const val APP_NAME = "microG Gmail"
+private const val APP_NAME = "Gmail"
 private const val STOCK_LABEL = "@string/ag_app_name"
 private const val NEW_LABEL = "@string/ungoogled_app_name"
-private const val ICON = "ungoogled_microg_icon"
 
 /**
  * Gmail's own names that must move with the package, or the two Gmails collide (Android refuses a second app
@@ -197,13 +195,7 @@ private val gmailMicrogResourcesPatch: ResourcePatch = resourcePatch(
                     element.setAttribute("android:label", NEW_LABEL)
                     count("label")
                 }
-                if (keep) continue
-                for (attribute in listOf("android:icon", "android:roundIcon")) {
-                    if (element.getAttribute(attribute) in setOf("@mipmap/ic_launcher", "@mipmap/ic_launcher_round")) {
-                        element.setAttribute(attribute, "@mipmap/$ICON")
-                        count("icon")
-                    }
-                }
+                // BOS: leave the default Google icon untouched, day and night.
             }
         }
 
@@ -246,68 +238,15 @@ private val gmailMicrogResourcesPatch: ResourcePatch = resourcePatch(
             }
         }
 
-        if (!keep) {
-            // microG Gmail's icon: Gmail's own, with microG's C as a badge.
-            File(res, "drawable").mkdirs()
-            File(res, "drawable/ungoogled_microg_badge.xml").writeText(microgBadge())
-            File(res, "drawable/ungoogled_microg_foreground.xml").writeText(
-                """
-                <?xml version="1.0" encoding="utf-8"?>
-                <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-                    <item android:drawable="@mipmap/adaptiveproduct_gmail_2026_foreground_color_108" />
-                    <item android:drawable="@drawable/ungoogled_microg_badge" />
-                </layer-list>
-                """.trimIndent() + "\n",
-            )
-            File(res, "mipmap-anydpi").mkdirs()
-            File(res, "mipmap-anydpi/$ICON.xml").writeText(
-                """
-                <?xml version="1.0" encoding="utf-8"?>
-                <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-                    <background android:drawable="@mipmap/adaptiveproduct_gmail_2026_background_color_108" />
-                    <foreground android:drawable="@drawable/ungoogled_microg_foreground" />
-                    <monochrome android:drawable="@drawable/ic_launcher_monochrome_release" />
-                </adaptive-icon>
-                """.trimIndent() + "\n",
-            )
-        }
-
-        // Adaptive dark icon: same M foreground, black background at night
-        // (light keeps Gmail's white background), like the original app.
-        File(res, "drawable").mkdirs()
-        File(res, "drawable/ungoogled_microg_background_night.xml").writeText(
-            """
-            <?xml version="1.0" encoding="utf-8"?>
-            <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-                <solid android:color="#ff000000" />
-            </shape>
-            """.trimIndent() + "\n",
-        )
-        File(res, "mipmap-night-anydpi").mkdirs()
-        val nightForeground = if (keep) "@mipmap/adaptiveproduct_gmail_2026_foreground_color_108"
-            else "@drawable/ungoogled_microg_foreground"
-        val nightIcon = """
-            <?xml version="1.0" encoding="utf-8"?>
-            <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-                <background android:drawable="@drawable/ungoogled_microg_background_night" />
-                <foreground android:drawable="$nightForeground" />
-                <monochrome android:drawable="@drawable/ic_launcher_monochrome_release" />
-            </adaptive-icon>
-            """.trimIndent() + "\n"
-        if (keep) {
-            File(res, "mipmap-night-anydpi/ic_launcher.xml").writeText(nightIcon)
-            File(res, "mipmap-night-anydpi/ic_launcher_round.xml").writeText(nightIcon)
-        } else {
-            File(res, "mipmap-night-anydpi/$ICON.xml").writeText(nightIcon)
-        }
+        // BOS: no badge, no night variant: stock Google icon in both modes.
 
         // Measured against this Gmail version.
         val expected = mapOf(
             // 3 account types (+1 Exchange package string of the same name), 3 sync authorities, 2 account-list URIs.
             "own permission" to 11, "Play services permission" to 4, "own name in strings" to 9,
-            "Google sync adapter" to 1, "shortcut package" to 1, "label" to 1, "icon" to 2, "push action" to 1,
+            "Google sync adapter" to 1, "shortcut package" to 1, "label" to 1, "push action" to 1,
         )
-        val checked = if (keep) expected - setOf("label", "icon") else expected
+        val checked = if (keep) expected - setOf("label") else expected
         val short = checked.filter { (k, v) -> (counts[k] ?: 0) < v }
         if (short.isNotEmpty()) throw PatchException("microG Gmail found less than expected: " + short.keys.joinToString { "$it ${counts[it] ?: 0}/${checked[it]}" })
     }
