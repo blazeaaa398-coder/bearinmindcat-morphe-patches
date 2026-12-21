@@ -405,8 +405,8 @@ public final class GlassBar {
         boolean night = isNight(activity);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                night ? new int[]{Color.argb(252, 58, 60, 72), Color.argb(252, 46, 48, 60)}
-                      : new int[]{Color.argb(248, 226, 232, 242), Color.argb(248, 214, 222, 235)});
+                night ? new int[]{Color.argb(205, 58, 60, 72), Color.argb(195, 46, 48, 60)}
+                      : new int[]{Color.argb(195, 238, 242, 248), Color.argb(185, 222, 230, 240)});
         bg.setShape(GradientDrawable.RECTANGLE);
         float r = Math.max(dp(activity, 28), bar.getHeight() / 2f);
         bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
@@ -774,8 +774,8 @@ public final class GlassBar {
             // Matte Telegram-style frost: near-opaque flat milky gradient so
             // content behind is washed out, not readable through the bar.
             fillPaint.setShader(new LinearGradient(0, pill.top, 0, pill.bottom,
-                    night ? Color.argb(252, 58, 60, 72) : Color.argb(248, 226, 232, 242),
-                    night ? Color.argb(252, 46, 48, 60) : Color.argb(248, 214, 222, 235),
+                    night ? Color.argb(205, 58, 60, 72) : Color.argb(195, 238, 242, 248),
+                    night ? Color.argb(195, 46, 48, 60) : Color.argb(185, 222, 230, 240),
                     Shader.TileMode.CLAMP));
             Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
             shadow.setColor(Color.argb(night ? 90 : 70, 30, 40, 60));
