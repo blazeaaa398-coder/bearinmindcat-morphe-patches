@@ -57,9 +57,17 @@ private fun Document.elements(tag: String): List<Element> =
  * ACTION_WIRELESS_SETTINGS / BIND_LOCALE_CHANGED_RECEIVER (signature-level, inert for a
  * re-signed clone), plus the clone's own renamed declared permissions.
  */
+// ACCESS_NETWORK_STATE is deliberately KEPT (1.0.33 crash fix): bundled SDK init
+// (incl. DRS NetworkUtil) calls ConnectivityManager.getActiveNetworkInfo()/
+// getNetworkCapabilities() unguarded, which throws SecurityException when the
+// permission is undeclared — clones died on the splash screen. Weather kept it
+// via its API patch and was the only clone that opened. The permission reveals
+// connectivity type/state only (no SSID/location/transport detail) and, with
+// INTERNET removed, grants no traffic. ACCESS_WIFI_STATE stays removed:
+// Weather calls WifiManager.getConnectionInfo()/getScanResults() and opens
+// without it, so those paths are guarded; SSID/IP detail is not worth restoring.
 private val REMOVED_PERMISSIONS = setOf(
     "android.permission.INTERNET",
-    "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.ACCESS_WIFI_STATE",
     "android.permission.CHANGE_NETWORK_STATE",
     "android.permission.QUERY_ALL_PACKAGES",
@@ -245,7 +253,7 @@ private val manifestPrivacyPatch = resourcePatch(
         log.info("Privacy: $removedPermissions permissions removed, $disabledComponents components disabled/removed")
         // Measured on 17.2.4: 38 uses-permission entries removed, 43 components
         // disabled/deleted. Exact, loud — a wrong build fails instead of half-applying.
-        if (removedPermissions != 38) throw PatchException("expected 38 permissions removed, found $removedPermissions")
+        if (removedPermissions != 37) throw PatchException("expected 37 permissions removed, found $removedPermissions")
         if (disabledComponents != 43) throw PatchException("expected 43 cloud/AI/telemetry components, found $disabledComponents")
     }
 }
@@ -356,7 +364,7 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no telemetry/cloud/AI components; local viewing/editing stays (picker/SAF file access).",
+    description = "No INTERNET, no telemetry/cloud/AI components; local viewing/editing stays (picker/SAF file access). ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_DOCUMENTS_CN)

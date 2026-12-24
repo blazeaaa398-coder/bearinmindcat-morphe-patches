@@ -21,8 +21,9 @@ private fun Document.elements(tag: String): List<Element> =
 /**
  * Permissions a weather forecast does not need, trimmed to what 17.15.200 actually declares
  * (30 uses-permission entries, 29 unique — ACCESS_BACKGROUND_LOCATION is declared twice).
- * INTERNET and ACCESS_NETWORK_STATE are removed HERE on purpose: the separate default-on
- * "Keep weather API only (CN servers)" patch depends on this one and re-adds exactly those
+ * INTERNET is removed HERE on purpose: the separate default-on
+ * "Keep weather API only (weather-server.allawntech.com)" patch depends on this one and re-adds it.
+ * ACCESS_NETWORK_STATE is kept (see crash-fix note at REMOVED_PERMISSIONS).
  * two for the forecast endpoint. Disable that patch and the clone is offline — forecast
  * dead, by design and stated in its description. That split is the consent switch: no patch
  * combination gives network without the tracker cuts.
@@ -38,9 +39,17 @@ private fun Document.elements(tag: String): List<Element> =
  * not declare (camera, mic, contacts, phone, accounts, media, Bluetooth, NFC, ad-ID, …) are
  * gone from the list — pinned build, no dead entries.
  */
+// ACCESS_NETWORK_STATE is deliberately KEPT (1.0.33 crash fix): bundled SDK init
+// (incl. DRS NetworkUtil) calls ConnectivityManager.getActiveNetworkInfo()/
+// getNetworkCapabilities() unguarded, which throws SecurityException when the
+// permission is undeclared — clones died on the splash screen. Weather kept it
+// via its API patch and was the only clone that opened. The permission reveals
+// connectivity type/state only (no SSID/location/transport detail) and, with
+// INTERNET removed, grants no traffic. ACCESS_WIFI_STATE stays removed:
+// Weather calls WifiManager.getConnectionInfo()/getScanResults() and opens
+// without it, so those paths are guarded; SSID/IP detail is not worth restoring.
 private val REMOVED_PERMISSIONS = setOf(
     "android.permission.INTERNET",
-    "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.ACCESS_WIFI_STATE",
     "android.permission.ACCESS_FINE_LOCATION",
     "android.permission.ACCESS_BACKGROUND_LOCATION",
@@ -191,7 +200,7 @@ private val manifestPrivacyPatch = resourcePatch(
         log.info("Privacy: $removedPermissions permissions removed, $disabledComponents components disabled/removed")
         // Measured on 17.15.200: 23 uses-permission entries removed (incl. the duplicated
         // ACCESS_BACKGROUND_LOCATION), 26 components disabled/deleted. Exact, loud.
-        if (removedPermissions != 23) throw PatchException("expected 23 permissions removed, found $removedPermissions")
+        if (removedPermissions != 22) throw PatchException("expected 22 permissions removed, found $removedPermissions")
         if (disabledComponents != 26) throw PatchException("expected 26 tracker components, found $disabledComponents")
     }
 }
@@ -284,7 +293,7 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
  * NearX (171 classes) uploads over OkHttp; with this patch alone there is no INTERNET, and
  * with Keep-weather-API its heytapmobi hosts are redirected to invalid.invalid.
  * Forecast network is NOT restored here — that is the separate, clearly named
- * "Keep weather API only (CN servers)" patch, default on, which depends on this one.
+ * "Keep weather API only (weather-server.allawntech.com)" patch, default on, which depends on this one.
  * Risk kept visible: SDK init code paths that assume their provider exists may throw on
  * first launch; that is the first thing device testing must check (rollback: uninstall clone).
  */
@@ -292,7 +301,7 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 val privacyPatch = bytecodePatch(
     name = "Remove trackers, ads, account, push and personalized services",
     description = "No telemetry/push/ads components, no fine location, no INTERNET " +
-        "(forecast network is the separate 'Keep weather API only (CN servers)' patch).",
+        "(forecast network is the separate weather-server.allawntech.com patch). ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_WEATHER_CN)

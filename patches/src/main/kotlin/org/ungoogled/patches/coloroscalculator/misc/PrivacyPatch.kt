@@ -43,9 +43,17 @@ private fun save(document: Document, file: File) {
  * build spells literally ".permission.QUERY_ALL_PACKAGES" (measured; the fully qualified spelling the
  * Global proxy suggested would have matched nothing and left it in).
  */
+// ACCESS_NETWORK_STATE is deliberately KEPT (1.0.33 crash fix): bundled SDK init
+// (incl. DRS NetworkUtil) calls ConnectivityManager.getActiveNetworkInfo()/
+// getNetworkCapabilities() unguarded, which throws SecurityException when the
+// permission is undeclared — clones died on the splash screen. Weather kept it
+// via its API patch and was the only clone that opened. The permission reveals
+// connectivity type/state only (no SSID/location/transport detail) and, with
+// INTERNET removed, grants no traffic. ACCESS_WIFI_STATE stays removed:
+// Weather calls WifiManager.getConnectionInfo()/getScanResults() and opens
+// without it, so those paths are guarded; SSID/IP detail is not worth restoring.
 private val REMOVED_PERMISSIONS = setOf(
     "android.permission.INTERNET",
-    "android.permission.ACCESS_NETWORK_STATE",
     ".permission.QUERY_ALL_PACKAGES",
     "android.permission.SYSTEM_ALERT_WINDOW",
     "android.permission.WRITE_SETTINGS",
@@ -247,7 +255,7 @@ private val manifestPrivacyPatch = resourcePatch(
         // 25 uses-permissions, 22 removed (VIBRATE + MODIFY_AUDIO_SETTINGS + own receiver permission
         // kept); 8 of 10 query packages + all 3 telemetry query authorities removed; 1 statistics
         // uses-library; 8 components disabled; 13 activities and 6 providers unexported.
-        if (removedPermissions != 22) throw PatchException("removed $removedPermissions permissions, expected 22")
+        if (removedPermissions != 21) throw PatchException("removed $removedPermissions permissions, expected 21")
         if (removedQueryPackages != REMOVED_QUERY_PACKAGES.size) {
             throw PatchException("removed $removedQueryPackages query packages, expected ${REMOVED_QUERY_PACKAGES.size}")
         }
@@ -342,7 +350,7 @@ private fun BytecodePatchContext.dropDrsTrackEvents() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no trackers/account/live currency; calculator and offline converter stay.",
+    description = "No INTERNET, no trackers/account/live currency; calculator and offline converter stay. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_CALCULATOR_CN)

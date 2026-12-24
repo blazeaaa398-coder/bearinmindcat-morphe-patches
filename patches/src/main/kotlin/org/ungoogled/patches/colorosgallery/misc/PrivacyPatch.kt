@@ -60,9 +60,17 @@ private fun Document.elements(tag: String): List<Element> =
  * The explicit set below covers the other 32. 87 requested − 74 removed = 13 kept
  * (9 android.* + 4 of the clone's own renamed declared permissions).
  */
+// ACCESS_NETWORK_STATE is deliberately KEPT (1.0.33 crash fix): bundled SDK init
+// (incl. DRS NetworkUtil) calls ConnectivityManager.getActiveNetworkInfo()/
+// getNetworkCapabilities() unguarded, which throws SecurityException when the
+// permission is undeclared — clones died on the splash screen. Weather kept it
+// via its API patch and was the only clone that opened. The permission reveals
+// connectivity type/state only (no SSID/location/transport detail) and, with
+// INTERNET removed, grants no traffic. ACCESS_WIFI_STATE stays removed:
+// Weather calls WifiManager.getConnectionInfo()/getScanResults() and opens
+// without it, so those paths are guarded; SSID/IP detail is not worth restoring.
 private val REMOVED_PERMISSIONS = setOf(
     "android.permission.INTERNET",
-    "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.ACCESS_WIFI_STATE",
     "android.permission.CHANGE_WIFI_MULTICAST_STATE",
     "android.permission.ACCESS_COARSE_LOCATION",
@@ -311,7 +319,7 @@ private val manifestPrivacyPatch = resourcePatch(
         if (!internetSeen) throw PatchException("INTERNET permission not found — unexpected Gallery build, re-audit first")
         // Measured exact counts for 17.31.8 [CN]: 87 uses-permissions, 74 removed, 13 kept;
         // 45 components disabled, 17 providers deleted; all 3 media permissions present and kept.
-        if (removedPermissions != 74) throw PatchException("expected 74 permissions removed, removed $removedPermissions")
+        if (removedPermissions != 73) throw PatchException("expected 73 permissions removed, removed $removedPermissions")
         if (disabledComponents != 45) throw PatchException("expected 45 components disabled, disabled $disabledComponents")
         if (deletedProviders != 17) throw PatchException("expected 17 providers deleted, deleted $deletedProviders")
         if (mediaPermissionsKept != 3) {
@@ -433,7 +441,7 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no telemetry/push/cloud/AI components, media access kept with consent flows.",
+    description = "No INTERNET, no telemetry/push/cloud/AI components, media access kept with consent flows. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_GALLERY_CN)

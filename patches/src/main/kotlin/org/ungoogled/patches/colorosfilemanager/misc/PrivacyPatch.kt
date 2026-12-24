@@ -74,9 +74,17 @@ private val KEPT_PERMISSIONS = setOf(
     "android.permission.RECEIVE_BOOT_COMPLETED",
 )
 
+// ACCESS_NETWORK_STATE is deliberately KEPT (1.0.33 crash fix): bundled SDK init
+// (incl. DRS NetworkUtil) calls ConnectivityManager.getActiveNetworkInfo()/
+// getNetworkCapabilities() unguarded, which throws SecurityException when the
+// permission is undeclared — clones died on the splash screen. Weather kept it
+// via its API patch and was the only clone that opened. The permission reveals
+// connectivity type/state only (no SSID/location/transport detail) and, with
+// INTERNET removed, grants no traffic. ACCESS_WIFI_STATE stays removed:
+// Weather calls WifiManager.getConnectionInfo()/getScanResults() and opens
+// without it, so those paths are guarded; SSID/IP detail is not worth restoring.
 private val REMOVED_PERMISSIONS = setOf(
     "android.permission.INTERNET",
-    "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.ACCESS_WIFI_STATE",
     "android.permission.ACCESS_LOCAL_NETWORK",
     "android.permission.ACCESS_COARSE_LOCATION",
@@ -290,7 +298,7 @@ private val manifestPrivacyPatch = resourcePatch(
         if (!queryAllPackagesRemoved) throw PatchException("QUERY_ALL_PACKAGES was not removed")
         // Measured exact counts for 17.14.0 [CN]: 62 uses-permission entries, 48 removed, 14 kept;
         // 22 components disabled, 15 providers deleted.
-        if (removedPermissions != 48) throw PatchException("expected 48 permissions removed, removed $removedPermissions")
+        if (removedPermissions != 47) throw PatchException("expected 47 permissions removed, removed $removedPermissions")
         if (disabledComponents != 22) throw PatchException("expected 22 components disabled, disabled $disabledComponents")
         if (deletedProviders != 15) throw PatchException("expected 15 providers deleted, deleted $deletedProviders")
     }
@@ -407,7 +415,7 @@ val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
     description = "No INTERNET, cloud drives, LAN/neighbour/PC-connect, ads or account. " +
         "⚠ Local file management kept incl. MANAGE_EXTERNAL_STORAGE (all-files access) ONLY because INTERNET " +
-        "is removed in this same patch — never re-add INTERNET to this clone.",
+        "is removed in this same patch — never re-add INTERNET to this clone. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_FILE_MANAGER_CN)

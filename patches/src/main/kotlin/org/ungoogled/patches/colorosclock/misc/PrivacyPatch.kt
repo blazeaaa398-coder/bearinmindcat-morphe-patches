@@ -53,9 +53,17 @@ private fun save(document: Document, file: File) {
  * mini-timer overlay dies; full-screen alert, notifications and widgets do not need it.
  * READ_EXTERNAL_STORAGE (legacy) goes; the media-audio permission above is the modern path.
  */
+// ACCESS_NETWORK_STATE is deliberately KEPT (1.0.33 crash fix): bundled SDK init
+// (incl. DRS NetworkUtil) calls ConnectivityManager.getActiveNetworkInfo()/
+// getNetworkCapabilities() unguarded, which throws SecurityException when the
+// permission is undeclared — clones died on the splash screen. Weather kept it
+// via its API patch and was the only clone that opened. The permission reveals
+// connectivity type/state only (no SSID/location/transport detail) and, with
+// INTERNET removed, grants no traffic. ACCESS_WIFI_STATE stays removed:
+// Weather calls WifiManager.getConnectionInfo()/getScanResults() and opens
+// without it, so those paths are guarded; SSID/IP detail is not worth restoring.
 private val REMOVED_PERMISSIONS = setOf(
     "android.permission.INTERNET",
-    "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.SYSTEM_ALERT_WINDOW",
     "android.permission.WRITE_SETTINGS",
     "android.permission.WRITE_SECURE_SETTINGS",
@@ -303,7 +311,7 @@ private val manifestPrivacyPatch = resourcePatch(
         // media-playback foreground service, own declared uses…), 2 added; 24 of 29 query
         // packages + all 3 telemetry query authorities removed; 2 statistics uses-libraries;
         // 18 components disabled; 21 of 25 providers unexported.
-        if (removedPermissions != 48) throw PatchException("removed $removedPermissions permissions, expected 48")
+        if (removedPermissions != 47) throw PatchException("removed $removedPermissions permissions, expected 47")
         if (addedPermissions != ADDED_PERMISSIONS.size) {
             throw PatchException("added $addedPermissions permissions, expected ${ADDED_PERMISSIONS.size}")
         }
@@ -481,7 +489,7 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no telemetry/weather/Morning broadcast, alarms and widgets stay local.",
+    description = "No INTERNET, no telemetry/weather/Morning broadcast, alarms and widgets stay local. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_CLOCK_CN)

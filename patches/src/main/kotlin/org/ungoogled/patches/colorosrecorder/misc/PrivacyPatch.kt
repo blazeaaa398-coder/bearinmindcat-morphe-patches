@@ -70,9 +70,17 @@ private val KEPT_PERMISSIONS = setOf(
  * write request — playback/list/share still work. Entries absent from the audited manifest are decision
  * guards only; the exact removed count asserted below is the measured one.
  */
+// ACCESS_NETWORK_STATE is deliberately KEPT (1.0.33 crash fix): bundled SDK init
+// (incl. DRS NetworkUtil) calls ConnectivityManager.getActiveNetworkInfo()/
+// getNetworkCapabilities() unguarded, which throws SecurityException when the
+// permission is undeclared — clones died on the splash screen. Weather kept it
+// via its API patch and was the only clone that opened. The permission reveals
+// connectivity type/state only (no SSID/location/transport detail) and, with
+// INTERNET removed, grants no traffic. ACCESS_WIFI_STATE stays removed:
+// Weather calls WifiManager.getConnectionInfo()/getScanResults() and opens
+// without it, so those paths are guarded; SSID/IP detail is not worth restoring.
 private val REMOVED_PERMISSIONS = setOf(
     "android.permission.INTERNET",
-    "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.ACCESS_WIFI_STATE",
     "android.permission.CHANGE_WIFI_STATE",
     "android.permission.ACCESS_COARSE_LOCATION",
@@ -325,8 +333,8 @@ private val manifestPrivacyPatch = resourcePatch(
         if (!internetSeen) throw PatchException("INTERNET permission not found — unexpected Recorder build")
         // Measured on 17.10.2: 44 of 57 uses-permission elements removed, 24 components disabled,
         // 16 providers deleted. Exact counts are the wrong-build guard for the pinned version.
-        if (removedPermissions != 44) {
-            throw PatchException("removed $removedPermissions permissions, expected 44 on 17.10.2")
+        if (removedPermissions != 43) {
+            throw PatchException("removed $removedPermissions permissions, expected 43 on 17.10.2")
         }
         if (disabledComponents != 24 || deletedProviders != 16) {
             throw PatchException(
@@ -428,11 +436,11 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET or cloud AI, no telemetry/push/ads, no contacts/location. Mic and background recording kept.",
+    description = "No INTERNET or cloud AI, no telemetry/push/ads, no contacts/location. Mic and background recording kept. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_RECORDER_CN)
-    // The measured counts in both halves assume the rename ran first (44 permissions with the clone's
+    // The measured counts in both halves assume the rename ran first (43 permissions with the clone's
     // own renamed permission surviving the vendor sweep; 26 providers before 16 are deleted here).
     dependsOn(changePackageNamePatch, manifestPrivacyPatch)
 
