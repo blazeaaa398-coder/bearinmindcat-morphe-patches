@@ -216,6 +216,39 @@ private fun BytecodePatchContext.dropHandOff(className: String, methodName: Stri
 }
 
 /**
+ * Device-proven launch crash (BOS diagnostics, bundle 1.0.36, Calendar 17.9.0 on PLG110):
+ * AllInOneActivity.onCreate calls WindowUtils.registerWindowModeChange(), which registers an
+ * OplusZoomWindowManager observer. ColorOS gates that binder call behind the signature vendor
+ * permission oplus.permission.OPLUS_COMPONENT_SAFE, so the re-signed clone dies with
+ * SecurityException before the first frame. Redeclaring the permission cannot help: the clone
+ * does not hold OPPO's signature. The observer only tracks zoom/floating-window mode, so the
+ * registration method returns at once. Other zoom paths are already guarded in this build:
+ * WindowUtils.isInZoomMode() catches Exception, the UIConfigMonitor register/unregister helper
+ * catches Throwable, and COUI's getCurrentZoomWindowState() call is try/caught. Broadcast
+ * registerReceiver/sendBroadcast uses of OPPO_COMPONENT_SAFE only name the permission senders or
+ * receivers must hold; the registering/sending app does not need to hold it.
+ */
+private fun BytecodePatchContext.dropZoomWindowObserverRegistration() {
+    val className =
+        "Lcom/coloros/calendar/foundation/utillib/devicehelper/WindowUtils;"
+    val matches = mutableClassDefByOrNull(className)?.methods?.filter {
+        it.name == "registerWindowModeChange" && it.returnType == "V" &&
+            it.parameterTypes.isEmpty()
+    } ?: throw PatchException("$className not found for zoom-window cut")
+    if (matches.size != 1) {
+        throw PatchException(
+            "expected 1 WindowUtils.registerWindowModeChange()V, found ${matches.size}",
+        )
+    }
+    val method = matches.single()
+    if (method.implementation == null) {
+        throw PatchException("WindowUtils.registerWindowModeChange has no implementation")
+    }
+    method.addInstructions(0, "return-void")
+    log.info("Privacy: WindowUtils.registerWindowModeChange returns at once (zoom-window observer disabled)")
+}
+
+/**
  * DRS OplusTrack (com.oplus.drs.statistics.*), the statistics SDK this build actually bundles. Every DRS
  * agent (app start, page visit, common/dynamic events, exception, user action, static period data) funnels
  * into SimplerRouter.addTrackEvent, which dispatches to IRecorder implementations: ContentProviderRecorder
@@ -299,13 +332,14 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no telemetry/push/cloud/ads components, no location/mic/contacts permissions. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
+    description = "No INTERNET, no telemetry/push/cloud/ads components, no location/mic/contacts permissions. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it). Zoom/floating-window observer registration disabled (ColorOS signature permission the clone cannot hold; it crashed launch).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_CALENDAR)
     dependsOn(manifestPrivacyPatch)
 
     execute {
+        dropZoomWindowObserverRegistration()
         dropDrsTrackEvents()
         dropSeedlingTrackUploads()
         dropNearMeStatisticsCalls()
