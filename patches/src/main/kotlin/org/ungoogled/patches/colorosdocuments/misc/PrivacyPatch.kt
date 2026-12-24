@@ -293,6 +293,68 @@ private fun BytecodePatchContext.dropHandOff(className: String, methodName: Stri
 }
 
 /**
+ * AI/cloud entry gates (BOS 1.0.40 button audit). The AI helper/summary/translate/chart
+ * entries are runtime-gated, not layout-gated: AIInterface answers through the stock
+ * com.oplus.aiunit binder and the speechassist aichat provider (document hand-off out of
+ * the clone), and SDK$Aigc gates the Yozo option pages. The preview overflow cloud-disk
+ * item uploads through the stock cloud service (clouddrive/a + SDK$CloudDiskShareManager),
+ * bypassing no-INTERNET. Forcing every gate false / upload void makes the clone
+ * deterministically offline regardless of whether the stock AI unit answers the renamed
+ * package. Local viewing/editing/annotations/share/print and the user-initiated system
+ * camera/OCR intents are untouched. Each cut asserts exactly one method on 17.2.4
+ * (descriptors verified against the decoded smali).
+ */
+private fun BytecodePatchContext.returnExact(
+    className: String,
+    methodName: String,
+    parameterTypes: String,
+    returnType: String,
+    instructions: String,
+) {
+    val matches = mutableClassDefByOrNull(className)?.methods?.filter {
+        it.name == methodName && it.returnType == returnType &&
+            it.parameterTypes.joinToString("") == parameterTypes
+    } ?: throw PatchException("$className not found for $methodName cut")
+    if (matches.size != 1) {
+        throw PatchException(
+            "expected 1 $className.$methodName($parameterTypes)$returnType, found ${matches.size}",
+        )
+    }
+    val method = matches.single()
+    if (method.implementation == null) {
+        throw PatchException("$className.$methodName has no implementation")
+    }
+    method.addInstructions(0, instructions)
+    log.info("Privacy: $className.$methodName gated off (AI/cloud entry disabled)")
+}
+
+private fun BytecodePatchContext.dropAiAndCloudGates() {
+    val ctx = "Landroid/content/Context;"
+    val ctxStr = "Landroid/content/Context;Ljava/lang/String;"
+    val ai = "Landes/oplus/documentsreader/aidepend/impl/AIInterface;"
+    returnExact(ai, "u", ctxStr, "Ljava/lang/Boolean;",
+        "sget-object v0, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;\nreturn-object v0")
+    returnExact(ai, "o", ctxStr, "Z", "const/4 v0, 0x0\nreturn v0")
+    returnExact(ai, "e", ctxStr, "Z", "const/4 v0, 0x0\nreturn v0")
+    returnExact(ai, "d", ctx, "Z", "const/4 v0, 0x0\nreturn v0")
+    val aigc = "Lcom/yozo/oplus/SDK\$Aigc;"
+    returnExact(aigc, "getAigcEnabled", "Ljava/lang/String;", "Ljava/lang/Boolean;",
+        "sget-object v0, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;\nreturn-object v0")
+    returnExact(aigc, "isSupportTranslate", ctx, "Z", "const/4 v0, 0x0\nreturn v0")
+    returnExact(aigc, "isSupportSummary", ctx, "Z", "const/4 v0, 0x0\nreturn v0")
+    returnExact(aigc, "isAiKitSupport", ctx, "Z", "const/4 v0, 0x0\nreturn v0")
+    returnExact(aigc, "isWisAnswerEnabled", "", "Z", "const/4 v0, 0x0\nreturn v0")
+    val cloudDrive = "Landes/oplus/documentsreader/clouddrive/a;"
+    returnExact(cloudDrive, "a", "", "Z", "const/4 v0, 0x0\nreturn v0")
+    returnExact(cloudDrive, "b", "Landroid/content/Context;Ljava/util/ArrayList;", "V", "return-void")
+    val cloudDisk = "Lcom/yozo/oplus/SDK\$CloudDiskShareManager;"
+    returnExact(cloudDisk, "isSupportCloudDisk", "Landroid/app/Activity;", "Z",
+        "const/4 v0, 0x0\nreturn v0")
+    returnExact(cloudDisk, "uploadFiles", "Landroid/app/Activity;Ljava/util/ArrayList;", "V",
+        "return-void")
+}
+
+/**
  * DRS OplusTrack (com.oplus.drs.*, 60 defined classes) is the only statistics SDK
  * generation in this build (measured): every agent funnels into
  * SimplerRouter.addTrackEvent (13 invoke sites), dispatching to ContentProviderRecorder
@@ -391,13 +453,15 @@ val privacyPatch = bytecodePatch(
     description = "No INTERNET, no telemetry/cloud/AI components; local viewing/editing and document scan/search stay. " +
         "⚠ MANAGE_EXTERNAL_STORAGE (all-files access) kept ONLY because INTERNET is removed in this same patch — " +
         "grant it in Settings > Special access > All files access; never re-add INTERNET to this clone. " +
-        "ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
+        "ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it). " +
+        "AI helper/summary/translate and cloud-disk upload gates forced off: they hand documents to stock AI/cloud services outside the clone.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_DOCUMENTS_CN)
     dependsOn(manifestPrivacyPatch)
 
     execute {
+        dropAiAndCloudGates()
         dropDrsTrackEvents()
         dropNearMeStatisticsCalls()
     }

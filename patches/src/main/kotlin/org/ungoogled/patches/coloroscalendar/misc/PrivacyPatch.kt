@@ -249,6 +249,84 @@ private fun BytecodePatchContext.dropZoomWindowObserverRegistration() {
 }
 
 /**
+ * Post-consent SDK inits (BOS 1.0.40). Device evidence: terms + permission dialog render,
+ * after full Allow the clone exits, and every relaunch splash-exits. Static trace of
+ * 17.9.0: accepting terms sets agreeInternet=true and RequestInternetDialog.commonAgreeOps
+ * calls OPlusCalendarApplication.e() (HeyTap account SDK, AcAccountManager.init), g()
+ * (commercial/ads SDK, FeedAdManager.init) and j() (OPOS monitor SDK) unguarded; e() and
+ * j() also run unguarded in Application.onCreate, gated only on agreeInternet — which is
+ * why the first launch reached terms (agreeInternet still false) and every launch after
+ * acceptance dies before the first frame in the re-signed, INTERNET-less clone whose
+ * account/ads/monitor components and vendor permissions this patch removes. The static
+ * f() initCloudSync, k() initPushAgent and m() registerStatisticsDispatcher are the same
+ * class of hand-off (HeyTap cloud sync / push / statistics dispatcher) and are cut with
+ * them. None of these serve the local calendar: CalendarProvider CRUD, Google events via
+ * the system sync adapter, reminders and widgets do not touch them. Each cut asserts
+ * exactly one matching void method on the pinned build.
+ */
+private fun BytecodePatchContext.dropExactVoid(className: String, methodName: String, parameterTypes: String) {
+    val matches = mutableClassDefByOrNull(className)?.methods?.filter {
+        it.name == methodName && it.returnType == "V" &&
+            it.parameterTypes.joinToString("") == parameterTypes
+    } ?: throw PatchException("$className not found for $methodName cut")
+    if (matches.size != 1) {
+        throw PatchException("expected 1 $className.$methodName($parameterTypes)V, found ${matches.size}")
+    }
+    val method = matches.single()
+    if (method.implementation == null) {
+        throw PatchException("$className.$methodName has no implementation")
+    }
+    method.addInstructions(0, "return-void")
+    log.info("Privacy: $className.$methodName returns at once (post-consent SDK init disabled)")
+}
+
+private fun BytecodePatchContext.dropPostConsentSdkInits() {
+    val app = "Lcom/coloros/calendar/app/app/OPlusCalendarApplication;"
+    dropExactVoid(app, "e", "") // initAccountBaseSDK (HeyTap account)
+    dropExactVoid(app, "g", "") // initCommercialSDK (ads)
+    dropExactVoid(app, "j", "") // initOPOSMonotorSdk (monitor)
+    dropExactVoid(app, "f", "Landroid/content/Context;") // initCloudSync
+    dropExactVoid(app, "k", "Landroid/content/Context;") // initPushAgent
+    dropExactVoid(app, "m", "Landroid/content/Context;") // registerStatisticsDispatcher
+}
+
+/**
+ * Cloud-sync ability gate + subscription-card inits (BOS 1.0.40, same crash family).
+ * cb7.a() is "cloud-sync ability present AND agreeInternet": the Allow click's
+ * commonAgreeOps calls wc3 cloud/push init directly (setAdminIsLoginToCloudSync,
+ * initCloudSyncConfig, initPushAgent, trigRecoveryNow) unguarded behind that gate, and
+ * async cloud load / CloudKit observer / cloud login-logout hooks key off it too.
+ * Forcing a() false closes the whole HeyTap cloud surface at its single gate; b() only
+ * drives cloud-sync settings-row visibility, so forcing it false also hides that dead
+ * row. AllInOneActivity.Y() is Pantanal/Seedling subscription-card init (bd5.a +
+ * xb3.b callback registration, unguarded tail) run after consent and on relaunch;
+ * MonthFragment.a0() is checkSubscribeCardState -> subscription list sync after
+ * agreement. Both are pure subscription-card work the clone must not run; local month
+ * view, CalendarProvider CRUD, reminders and widgets do not touch them.
+ */
+private fun BytecodePatchContext.forceFalseExact(className: String, methodName: String) {
+    val matches = mutableClassDefByOrNull(className)?.methods?.filter {
+        it.name == methodName && it.returnType == "Z" && it.parameterTypes.isEmpty()
+    } ?: throw PatchException("$className not found for $methodName cut")
+    if (matches.size != 1) {
+        throw PatchException("expected 1 $className.$methodName()Z, found ${matches.size}")
+    }
+    val method = matches.single()
+    if (method.implementation == null) {
+        throw PatchException("$className.$methodName has no implementation")
+    }
+    method.addInstructions(0, "const/4 v0, 0x0\nreturn v0")
+    log.info("Privacy: $className.$methodName forced false (cloud-sync gate closed)")
+}
+
+private fun BytecodePatchContext.dropCloudAndSubscriptionCards() {
+    forceFalseExact("Ldefpackage/cb7;", "a")
+    forceFalseExact("Ldefpackage/cb7;", "b")
+    dropExactVoid("Lcom/android/calendar/AllInOneActivity;", "Y", "")
+    dropExactVoid("Lcom/android/calendar/ui/main/calendar/month/MonthFragment;", "a0", "")
+}
+
+/**
  * DRS OplusTrack (com.oplus.drs.statistics.*), the statistics SDK this build actually bundles. Every DRS
  * agent (app start, page visit, common/dynamic events, exception, user action, static period data) funnels
  * into SimplerRouter.addTrackEvent, which dispatches to IRecorder implementations: ContentProviderRecorder
@@ -332,13 +410,15 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no telemetry/push/cloud/ads components, no location/mic/contacts permissions. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it). Zoom/floating-window observer registration disabled (ColorOS signature permission the clone cannot hold; it crashed launch).",
+    description = "No INTERNET, no telemetry/push/cloud/ads components, no location/mic/contacts permissions. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it). Zoom/floating-window observer registration disabled (ColorOS signature permission the clone cannot hold; it crashed launch). HeyTap account, ads, OPOS monitor, cloud-sync, push and statistics-dispatcher inits disabled (they run unguarded after terms acceptance and crashed the clone on every launch after consent).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_CALENDAR)
     dependsOn(manifestPrivacyPatch)
 
     execute {
+        dropPostConsentSdkInits()
+        dropCloudAndSubscriptionCards()
         dropZoomWindowObserverRegistration()
         dropDrsTrackEvents()
         dropSeedlingTrackUploads()

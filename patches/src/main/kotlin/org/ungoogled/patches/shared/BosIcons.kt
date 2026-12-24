@@ -71,22 +71,36 @@ fun writeBosAdaptiveIcon(
     )
 }
 
-/** Blue folder with a pale sheet, after the stock dark-mode tile. Same glyph day and night. */
+/**
+ * Original ColorOS File Manager glyph, redrawn as own vector (1.0.40 one-to-one fix;
+ * 1.0.39 shipped an invented folder): blue folder, rear tab upper-left, pale sheet
+ * peeking out, front folder slightly trapezoidal with blue gradient bands and the small
+ * dash on the left. Same glyph day and night; only the tile background follows theme.
+ */
 fun bosFolderForeground(): String = listOf(
-    fillPath("M28,36 L43,36 L49,44 L79,44 L79,80 L28,80 Z", "#1B6FD1"),
-    fillPath("M37,40 L71,40 L71,72 L37,72 Z", "#EAF4FF"),
-    fillPath("M24,50 L84,50 L80.5,80 Q80,84 75,84 L33,84 Q28,84 27.5,80 Z", "#2E9BFF"),
-    fillPath("M24,50 L84,50 L83.4,56 L24.6,56 Z", "#63B8FF"),
+    fillPath("M28,35 L43,35 L49,43 L80,43 L80,79 L28,79 Z", "#175EDC"),
+    fillPath("M37,39 L72,39 L72,72 L37,72 Z", "#DBECFE"),
+    fillPath("M23,49 L85,49 L81.5,79 Q81,84 76,84 L32,84 Q27,84 26.5,79 Z", "#2A88E3"),
+    fillPath("M23,49 L85,49 L84.2,55.5 L23.8,55.5 Z", "#82CDFF"),
+    fillPath("M25.2,68 L82.8,68 L81.5,79 Q81,84 76,84 L32,84 Q27,84 26.5,79 Z", "#389FF0"),
+    strokePath("M32,62 L40,62", "#BFE3FF", 2.6f),
 ).joinToString("\n")
 
-/** Three stacked blue sheets, after the stock dark-mode tile. Same glyph day and night. */
+/**
+ * Original ColorOS Documents glyph, redrawn as own vector (1.0.40 one-to-one fix;
+ * 1.0.39 shipped tilted sheets with white text lines, which the user rejected):
+ * upright stacked blue pages, narrow darker rear strips on the left, wider lighter
+ * front page on the right with subtle horizontal shading bands, no tilt, no lines.
+ * Same glyph day and night; only the tile background follows theme.
+ */
 fun bosDocumentsForeground(): String = listOf(
-    fillPath("M30,30 L60,26 L64,78 L34,82 Z", "#155EAF"),
-    fillPath("M39,27 L69,23 L73,75 L43,79 Z", "#1B7FE0"),
-    fillPath("M48,24 L78,20 L82,72 L52,76 Z", "#35A7FF"),
-    strokePath("M56,38 L74,35.6", "#DFF1FF", 3.4f),
-    strokePath("M57,48 L75,45.6", "#DFF1FF", 3.4f),
-    strokePath("M58,58 L72,56.2", "#DFF1FF", 3.4f),
+    fillPath("M31,32 L39,32 L39,79 L31,79 Z", "#0B4F9E"),
+    fillPath("M39,29 L47,29 L47,81 L39,81 Z", "#1473C8"),
+    fillPath("M47,26 L77,26 Q80,26 80,29 L80,79 Q80,82 77,82 L47,82 Z", "#35A5F0"),
+    fillPath("M47,33 L80,33 L80,40 L47,40 Z", "#2F9BEA"),
+    fillPath("M47,47 L80,47 L80,54 L47,54 Z", "#3FAEF5"),
+    fillPath("M47,61 L80,61 L80,68 L47,68 Z", "#2F9BEA"),
+    fillPath("M47,75 L80,75 L80,79 Q80,82 77,82 L47,82 Z", "#3FAEF5"),
 ).joinToString("\n")
 
 // Minimal stroke glyphs on a 4x6 grid; only the characters the calendar icon needs.
@@ -120,6 +134,15 @@ private val GLYPHS: Map<Char, List<List<Pair<Float, Float>>>> = mapOf(
     'T' to listOf(listOf(0f to 0f, 4f to 0f), listOf(2f to 0f, 2f to 6f)),
     'U' to listOf(listOf(0f to 0f, 0f to 4.5f, 1f to 6f, 3f to 6f, 4f to 4.5f, 4f to 0f)),
     'W' to listOf(listOf(0f to 0f, 0.8f to 6f, 2f to 2.5f, 3.2f to 6f, 4f to 0f)),
+    // Cyrillic weekday letters: ПН ВТ СР ЧТ ПТ СБ ВС.
+    'П' to listOf(listOf(0f to 6f, 0f to 0f, 4f to 0f, 4f to 6f)),
+    'Н' to listOf(listOf(0f to 0f, 0f to 6f), listOf(4f to 0f, 4f to 6f), listOf(0f to 3f, 4f to 3f)),
+    'В' to listOf(listOf(0f to 0f, 0f to 6f), listOf(0f to 0f, 2.8f to 0f, 4f to 1f, 3.2f to 2.8f, 0f to 3f), listOf(0f to 3f, 3.2f to 3.2f, 4f to 4.6f, 2.8f to 6f, 0f to 6f)),
+    'Т' to listOf(listOf(0f to 0f, 4f to 0f), listOf(2f to 0f, 2f to 6f)),
+    'С' to listOf(listOf(4f to 1f, 3f to 0f, 1f to 0f, 0f to 1.5f, 0f to 4.5f, 1f to 6f, 3f to 6f, 4f to 5f)),
+    'Р' to listOf(listOf(0f to 6f, 0f to 0f, 3f to 0f, 4f to 1.2f, 3f to 3f, 0f to 3f)),
+    'Ч' to listOf(listOf(0f to 0f, 0.6f to 2.8f, 4f to 2.8f), listOf(4f to 0f, 4f to 6f)),
+    'Б' to listOf(listOf(4f to 0f, 0.4f to 0f, 0f to 2.6f, 2.8f to 2.6f, 4f to 4f, 3f to 6f, 0.8f to 6f, 0f to 4.8f)),
 )
 
 private fun strokeText(
@@ -151,12 +174,13 @@ private fun strokeText(
 }
 
 /**
- * Calendar foreground for one weekday/date: red weekday abbreviation (English, like the
- * stock icon's Latin weekday) over a large date number. [dateColor] is dark on the light
- * tile, white on the night tile.
+ * Calendar foreground for one weekday/date, original ColorOS look (1.0.40 one-to-one
+ * fix; 1.0.39 shipped a red English weekday, which the user rejected): blue Russian
+ * weekday abbreviation (ПН ВТ СР ЧТ ПТ СБ ВС, #1A73E8 as on the stock launcher tile)
+ * over a large date number. [dateColor] is dark on the light tile, white at night.
  */
 fun bosCalendarForeground(weekday: String, day: Int, dateColor: String): String {
-    val weekdayText = strokeText(weekday.uppercase(), 54f, 28f, 7.2f, 10.8f, 2.4f, "#EA3447", 2.5f)
+    val weekdayText = strokeText(weekday.uppercase(), 54f, 28f, 7.2f, 10.8f, 2.4f, "#1A73E8", 2.5f)
     val dayText = day.toString()
     val dateText = if (dayText.length == 1) {
         strokeText(dayText, 54f, 45f, 21f, 33f, 0f, dateColor, 5.4f)

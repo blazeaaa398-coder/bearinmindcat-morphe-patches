@@ -147,6 +147,22 @@ private val NEVER_DELETE_PROVIDERS = setOf(
     "com.oplus.filemanager.provider.MyFileProvider",
 )
 
+/**
+ * SuperAppActivity is NOT a cloud/account surface despite the "superapp" marker: it is the
+ * phone-mode host activity for the local source-folder tiles (Download, Bluetooth received
+ * files, Share, third-party source folders). Tapping Bluetooth (category 256, local paths
+ * bluetooth/ + Download/Bluetooth/) builds an explicit intent to this activity; with it
+ * disabled the click threw ActivityNotFoundException and the retained task restored into
+ * the same broken route on every relaunch (device-confirmed 2026-12-24). It hosts a local
+ * file list under all-files access — no network, account or provider call — so it stays
+ * enabled, but exported=false kills the external SUPER_APP/SOURCES_DOC entry; internal
+ * explicit intents are same-package and unaffected. No BLUETOOTH permission exists in
+ * stock or is needed: the tile only lists already-received files.
+ */
+private val NEVER_DISABLE_COMPONENTS = setOf(
+    "com.filemanager.superapp.ui.superapp.SuperAppActivity",
+)
+
 private val manifestPrivacyPatch = resourcePatch(
     description = "Removes INTERNET/cloud/LAN/ads/account permissions and components. " +
         "⚠ Keeps MANAGE_EXTERNAL_STORAGE (all-files access) ONLY because INTERNET is removed in this same patch — " +
@@ -207,10 +223,21 @@ private val manifestPrivacyPatch = resourcePatch(
             // tracker/cloud providers are deleted outright and their hand-offs are cut in bytecode
             // below. The FileProvider providers are never deleted (NEVER_DELETE_PROVIDERS); there
             // is no DocumentsProvider in this build to protect.
+            var superAppHostKept = 0
             for (tag in listOf("activity", "activity-alias", "service", "receiver")) {
                 for (element in manifest.elements(tag)) {
                     val name = element.getAttribute("android:name")
                     if (name in launcherActivities) continue
+                    if (name in NEVER_DISABLE_COMPONENTS) {
+                        // Local source-folder host (Download/Bluetooth/Share tiles): keep
+                        // enabled or those tiles crash; exported=false closes the external
+                        // SUPER_APP/SOURCES_DOC entry. See NEVER_DISABLE_COMPONENTS.
+                        element.setAttribute("android:enabled", "true")
+                        element.setAttribute("android:exported", "false")
+                        superAppHostKept++
+                        log.info("Privacy: kept local source-folder host $name (exported=false)")
+                        continue
+                    }
                     if (DISABLED_COMPONENT_MARKERS.any { it in name }) {
                         element.setAttribute("android:enabled", "false")
                         element.setAttribute("android:exported", "false")
@@ -218,6 +245,9 @@ private val manifestPrivacyPatch = resourcePatch(
                         log.info("Privacy: disabled $tag $name")
                     }
                 }
+            }
+            if (superAppHostKept != 1) {
+                throw PatchException("expected 1 SuperAppActivity host kept, found $superAppHostKept")
             }
             for (provider in manifest.elements("provider").filter { it.parentNode == application }) {
                 val name = provider.getAttribute("android:name")
@@ -297,9 +327,10 @@ private val manifestPrivacyPatch = resourcePatch(
         }
         if (!queryAllPackagesRemoved) throw PatchException("QUERY_ALL_PACKAGES was not removed")
         // Measured exact counts for 17.14.0 [CN]: 62 uses-permission entries, 48 removed, 14 kept;
-        // 22 components disabled, 15 providers deleted.
+        // 21 components disabled (22 marker hits minus the kept SuperAppActivity local
+        // source-folder host, BOS 1.0.40 Bluetooth-tile crash fix), 15 providers deleted.
         if (removedPermissions != 47) throw PatchException("expected 47 permissions removed, removed $removedPermissions")
-        if (disabledComponents != 22) throw PatchException("expected 22 components disabled, disabled $disabledComponents")
+        if (disabledComponents != 21) throw PatchException("expected 21 components disabled, disabled $disabledComponents")
         if (deletedProviders != 15) throw PatchException("expected 15 providers deleted, deleted $deletedProviders")
     }
 }
@@ -382,6 +413,63 @@ private fun BytecodePatchContext.dropAppSwitchSceneService() {
         """,
     )
     log.info("Privacy: h63.s returns false (scene-service LightProvider check disabled)")
+}
+
+
+/**
+ * Saved-route guard (BOS 1.0.40, Bluetooth crash loop): MainCombineFragment.onCreate
+ * restores key_category_type from the retained task's saved state. Super-app source
+ * types (64 Download, 256 Bluetooth, 257 RemotePC, 512 third-party, 1004 Share,
+ * 1005 PCConnect, 2050 OWork) are not in the fragment router map — on phone they live
+ * in SuperAppActivity — so a task saved on one of them restores into an empty/broken
+ * fragment route and the clone appears to never open. Rewrite those saved values to
+ * 2051 (MainCategory home) before the original onCreate reads them, so an already
+ * poisoned install lands on home after update instead of looping. Local categories
+ * and every other saved value are untouched.
+ */
+private fun BytecodePatchContext.guardSavedSuperAppRoute() {
+    val className = "Lcom/oplus/filemanager/parentchild/ui/MainCombineFragment;"
+    val matches = mutableClassDefByOrNull(className)?.methods?.filter {
+        it.name == "onCreate" && it.returnType == "V" &&
+            it.parameterTypes.joinToString("") == "Landroid/os/Bundle;"
+    } ?: throw PatchException("$className not found for saved-route guard")
+    if (matches.size != 1) {
+        throw PatchException("expected 1 MainCombineFragment.onCreate(Bundle)V, found ${matches.size}")
+    }
+    val method = matches.single()
+    if (method.implementation == null) {
+        throw PatchException("MainCombineFragment.onCreate has no implementation")
+    }
+    method.addInstructions(
+        0,
+        """
+            if-eqz p1, :bos_route_done
+            const-string v0, "key_category_type"
+            const/16 v1, 0x3eb
+            invoke-virtual {p1, v0, v1}, Landroid/os/Bundle;->getInt(Ljava/lang/String;I)I
+            move-result v1
+            const/16 v2, 0x40
+            if-eq v1, v2, :bos_route_reset
+            const/16 v2, 0x100
+            if-eq v1, v2, :bos_route_reset
+            const/16 v2, 0x101
+            if-eq v1, v2, :bos_route_reset
+            const/16 v2, 0x200
+            if-eq v1, v2, :bos_route_reset
+            const/16 v2, 0x3ec
+            if-eq v1, v2, :bos_route_reset
+            const/16 v2, 0x3ed
+            if-eq v1, v2, :bos_route_reset
+            const/16 v2, 0x802
+            if-eq v1, v2, :bos_route_reset
+            goto :bos_route_done
+            :bos_route_reset
+            const/16 v1, 0x803
+            invoke-virtual {p1, v0, v1}, Landroid/os/Bundle;->putInt(Ljava/lang/String;I)V
+            :bos_route_done
+        """,
+    )
+    log.info("Privacy: MainCombineFragment saved super-app category resets to home")
 }
 
 /**
@@ -486,13 +574,15 @@ val privacyPatch = bytecodePatch(
     description = "No INTERNET, cloud drives, LAN/neighbour/PC-connect, ads or account. " +
         "⚠ Local file management kept incl. MANAGE_EXTERNAL_STORAGE (all-files access) ONLY because INTERNET " +
         "is removed in this same patch — never re-add INTERNET to this clone. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it). " +
-        "AppSwitch scene-service (LightProvider) access is disabled: it needs a signature vendor permission the clone cannot hold and crashed launch.",
+        "AppSwitch scene-service (LightProvider) access is disabled: it needs a signature vendor permission the clone cannot hold and crashed launch. " +
+        "Local source-folder tiles (Download/Bluetooth received files/Share) keep their host activity, exported=false, and a saved super-app route resets to home instead of crash-looping.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_FILE_MANAGER_CN)
     dependsOn(manifestPrivacyPatch)
 
     execute {
+        guardSavedSuperAppRoute()
         dropAppSwitchSceneService()
         dropDrsTrackEvents()
         dropNearMeStatisticsCalls()

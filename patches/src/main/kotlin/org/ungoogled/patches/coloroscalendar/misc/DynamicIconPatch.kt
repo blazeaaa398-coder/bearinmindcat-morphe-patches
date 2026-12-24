@@ -12,7 +12,13 @@ import org.w3c.dom.Element
 
 private val log = java.util.logging.Logger.getLogger("ColorOSCalendar")
 
+// Alias/resource keys stay Latin (internal component names); the glyph text drawn on
+// the tile is the Russian weekday abbreviation, as on the stock icon (1.0.40 fix).
 private val WEEKDAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+private val WEEKDAY_LABELS = mapOf(
+    "Mon" to "ПН", "Tue" to "ВТ", "Wed" to "СР", "Thu" to "ЧТ",
+    "Fri" to "ПТ", "Sat" to "СБ", "Sun" to "ВС",
+)
 
 private fun Document.elements(tag: String): List<Element> =
     getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as Element } }
@@ -27,7 +33,7 @@ private fun Element.childElements(tag: String): List<Element> =
  * to com.coloros.calendar; the clone (org.ungoogled.coloroscalendar) falls back to the
  * static light vector inside the APK — fixed Chinese weekday, fixed date, white tile at
  * night (device-confirmed 2026-12-24). This patch ships our own adaptive icons for all
- * 217 weekday/date combinations (red English weekday over a large date, light tile by
+ * 217 weekday/date combinations (blue Russian weekday ПН..ВС over a large date, as stock; light tile by
  * day, near-black tile with white date in drawable-night, full-bleed background so the
  * launcher's chosen mask shapes it), declares one activity-alias per combination
  * targeting AllInOneActivity, and merges the bos-calendar-icon extension, which enables
@@ -57,8 +63,8 @@ private val dynamicIconResources = resourcePatch(
                     res = res,
                     iconName = "bos_cal_$suffix",
                     fgName = "bos_cal_fg_$suffix",
-                    fgLightPaths = bosCalendarForeground(weekday, day, "#17171A"),
-                    fgNightPaths = bosCalendarForeground(weekday, day, "#FFFFFF"),
+                    fgLightPaths = bosCalendarForeground(WEEKDAY_LABELS.getValue(weekday), day, "#17171A"),
+                    fgNightPaths = bosCalendarForeground(WEEKDAY_LABELS.getValue(weekday), day, "#FFFFFF"),
                     bgLight = "#FFFFFF",
                     bgNight = "#101012",
                 )
@@ -162,7 +168,7 @@ val dynamicIconPatch = bytecodePatch(
     name = "Dynamic date and dark icon",
     description = "Launcher icon shows today's weekday and date and follows dark mode " +
         "(own adaptive icons, 217 weekday/date aliases switched at midnight/boot/first launch). " +
-        "Weekday abbreviation is English. The home-screen shortcut may flicker or be recreated " +
+        "Weekday abbreviation is Russian (ПН ВТ СР ЧТ ПТ СБ ВС), blue as stock. The home-screen shortcut may flicker or be recreated " +
         "when the date alias switches at midnight.",
     default = true,
 ) {

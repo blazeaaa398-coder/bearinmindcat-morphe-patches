@@ -59,6 +59,9 @@ private val CN_UI_EXACT_IDS = setOf(
     "helper_option_smart_summary", "helper_option_translate", "helper_option_translation",
     "yozo_ui_ofd_quick_option_id_summary", "yozo_ui_pdf_id_quick_option_summary",
     "yozo_ui_quick_option_wp_smart_summary",
+    // Voice annotation/record (RECORD_AUDIO removed; handlers auto-deny with a toast)
+    // and the cloud-font download icon (31 cloudfonts services disabled, no INTERNET).
+    "record_audio_layout", "iv_lack_font_download",
 )
 
 private fun isCnServiceView(id: String): Boolean =
@@ -95,7 +98,7 @@ val noHieroglyphsPatch = resourcePatch(
     compatibleWith(COMPATIBILITY_COLOROS_DOCUMENTS_CN)
 
     execute {
-        decode("res/values", "res/values-ru", "res/layout", "res/layout-*")
+        decode("res/values", "res/values-ru", "res/layout", "res/layout-*", "res/menu", "res/menu-*", "res/xml", "res/xml-*")
         val res = this["res"]
 
         val translations = mutableMapOf<String, String>()
@@ -199,7 +202,10 @@ val noHieroglyphsPatch = resourcePatch(
                     for (element in document.elements("*")) {
                         val id = element.getAttribute("android:id")
                             .removePrefix("@+id/").removePrefix("@id/")
-                        if (id.isNotEmpty() && isCnServiceView(id)) {
+                        // Cloud-font section header has no id; its list is already gone,
+                        // leaving an empty "Cloud fonts" header in the font picker.
+                        val cloudFontHeader = element.getAttribute("android:text") == "@string/cloud_fonts"
+                        if (cloudFontHeader || (id.isNotEmpty() && isCnServiceView(id))) {
                             element.setAttribute("android:visibility", "gone")
                             hidden++
                             touched = true
@@ -210,6 +216,54 @@ val noHieroglyphsPatch = resourcePatch(
                 }
             }
         log.info("CN UI: $hidden views hidden")
+
+        // Menu + preference XML dead entries (BOS 1.0.40 button audit): the preview
+        // overflow "cloud disk" item uploads through the stock cloud service, bypassing
+        // no-INTERNET, and Settings > Help & feedback opens the disabled feedback SDK
+        // activity. Layout hiding never reached res/menu or res/xml. Bytecode gates in
+        // the privacy patch close the same paths deterministically; hiding the entries
+        // keeps the UI honest. Exactly one of each on 17.2.4 — fail loudly otherwise.
+        var cloudDiskMenuHidden = 0
+        res.listFiles { f -> f.isDirectory && (f.name == "menu" || f.name.startsWith("menu-")) }
+            ?.forEach { dir ->
+                dir.listFiles { f -> f.name.endsWith(".xml") }?.forEach { file ->
+                    val document = parse(file)
+                    var touched = false
+                    for (element in document.elements("*")) {
+                        val id = element.getAttribute("android:id")
+                            .removePrefix("@+id/").removePrefix("@id/")
+                        if (id == "preview_operation_cloud_disk") {
+                            element.setAttribute("android:visible", "false")
+                            cloudDiskMenuHidden++
+                            touched = true
+                        }
+                    }
+                    if (touched) save(document, file)
+                }
+            }
+        if (cloudDiskMenuHidden != 1) {
+            throw PatchException("expected 1 preview_operation_cloud_disk menu item, hid $cloudDiskMenuHidden")
+        }
+        var feedbackPrefHidden = 0
+        res.listFiles { f -> f.isDirectory && (f.name == "xml" || f.name.startsWith("xml-")) }
+            ?.forEach { dir ->
+                dir.listFiles { f -> f.name.endsWith(".xml") }?.forEach { file ->
+                    val document = parse(file)
+                    var touched = false
+                    for (element in document.elements("*")) {
+                        if (element.getAttribute("android:key") == "setting_pref_help_feedback") {
+                            element.setAttribute("app:isPreferenceVisible", "false")
+                            feedbackPrefHidden++
+                            touched = true
+                        }
+                    }
+                    if (touched) save(document, file)
+                }
+            }
+        if (feedbackPrefHidden != 1) {
+            throw PatchException("expected 1 setting_pref_help_feedback preference, hid $feedbackPrefHidden")
+        }
+        log.info("CN UI: cloud-disk menu item and help/feedback preference hidden")
         // Zero is possible if entry points are built in code rather than layouts; the
         // ids exist in the resource table, so zero is a device-test finding, not a
         // reason to fail the whole patch.

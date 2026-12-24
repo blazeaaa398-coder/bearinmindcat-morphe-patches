@@ -12,14 +12,14 @@ import org.w3c.dom.Element
  * roundIcon; the near-black tile on the stock app in dark mode comes from the ColorOS
  * system icon pack keyed to the stock package, so the clone's tile stays light at night
  * (device-confirmed 2026-12-24, clone otherwise works excellently). This patch points
- * the clone at our own adaptive icon: stacked blue sheets (same glyph day and night),
+ * the clone at our own adaptive icon: upright stacked blue pages as the stock glyph (same day and night),
  * full-bleed background that is light by day and near-black in drawable-night, no baked
  * corner shape — the launcher's chosen mask applies. Icon resources only.
  */
 @Suppress("unused")
 val darkIconPatch = resourcePatch(
     name = "Dark-mode icon",
-    description = "Own adaptive launcher icon (stacked blue sheets) whose tile background " +
+    description = "Own adaptive launcher icon (original upright blue pages) whose tile background " +
         "follows dark mode instead of staying light at night.",
     default = true,
 ) {
@@ -36,7 +36,7 @@ val darkIconPatch = resourcePatch(
             fgLightPaths = glyph,
             fgNightPaths = glyph,
             bgLight = "#FFFFFF",
-            bgNight = "#0E0F12",
+            bgNight = "#0D0E11",
         )
 
         document("AndroidManifest.xml").use { manifest ->
