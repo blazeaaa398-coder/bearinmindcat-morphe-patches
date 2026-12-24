@@ -3,15 +3,16 @@ package org.ungoogled.patches.shared
 import java.io.File
 
 /**
- * BOS adaptive launcher icons for the ColorOS clones.
+ * Generated Calendar weekday/date adaptive icons (BOS 1.0.41 candidate1).
  *
- * Stock Calendar/File Manager/Documents ship a single light static icon (vector/PNG/WebP):
- * no adaptive icon, no night variant, so the renamed clones stay on a white tile in dark
- * mode and Calendar's date never moves. These helpers write our own adaptive icons:
- * full-bleed background drawable (light by day, near-black in drawable-night), foreground
- * glyph inside the 66dp safe zone, no baked corner shape — the launcher mask (the user's
- * chosen rounded square) applies. Glyph colours stay; only the tile background follows
- * the theme, matching the stock dark-mode look the user screenshotted.
+ * Only the Calendar date variants are generated, by explicit user request, to match
+ * the original international ColorOS launcher look from the user's screenshot (blue
+ * Russian weekday over a large real date, light tile by day, black tile at night).
+ * Notes/File Manager/Documents glyphs are NOT redrawn here; they reuse the original
+ * CN APK icon resources at patch time (see OriginalIcons.kt). No OPPO artwork is
+ * copied into this repository or the bundle; the international original is a visual
+ * reference for proportions/typography only. Full-bleed background, glyph inside the
+ * 66dp safe zone, no baked corner shape — the launcher mask applies.
  */
 
 private fun vector(paths: String): String =
@@ -70,38 +71,6 @@ fun writeBosAdaptiveIcon(
         """.trimIndent() + "\n",
     )
 }
-
-/**
- * Original ColorOS File Manager glyph, redrawn as own vector (1.0.40 one-to-one fix;
- * 1.0.39 shipped an invented folder): blue folder, rear tab upper-left, pale sheet
- * peeking out, front folder slightly trapezoidal with blue gradient bands and the small
- * dash on the left. Same glyph day and night; only the tile background follows theme.
- */
-fun bosFolderForeground(): String = listOf(
-    fillPath("M28,35 L43,35 L49,43 L80,43 L80,79 L28,79 Z", "#175EDC"),
-    fillPath("M37,39 L72,39 L72,72 L37,72 Z", "#DBECFE"),
-    fillPath("M23,49 L85,49 L81.5,79 Q81,84 76,84 L32,84 Q27,84 26.5,79 Z", "#2A88E3"),
-    fillPath("M23,49 L85,49 L84.2,55.5 L23.8,55.5 Z", "#82CDFF"),
-    fillPath("M25.2,68 L82.8,68 L81.5,79 Q81,84 76,84 L32,84 Q27,84 26.5,79 Z", "#389FF0"),
-    strokePath("M32,62 L40,62", "#BFE3FF", 2.6f),
-).joinToString("\n")
-
-/**
- * Original ColorOS Documents glyph, redrawn as own vector (1.0.40 one-to-one fix;
- * 1.0.39 shipped tilted sheets with white text lines, which the user rejected):
- * upright stacked blue pages, narrow darker rear strips on the left, wider lighter
- * front page on the right with subtle horizontal shading bands, no tilt, no lines.
- * Same glyph day and night; only the tile background follows theme.
- */
-fun bosDocumentsForeground(): String = listOf(
-    fillPath("M31,32 L39,32 L39,79 L31,79 Z", "#0B4F9E"),
-    fillPath("M39,29 L47,29 L47,81 L39,81 Z", "#1473C8"),
-    fillPath("M47,26 L77,26 Q80,26 80,29 L80,79 Q80,82 77,82 L47,82 Z", "#35A5F0"),
-    fillPath("M47,33 L80,33 L80,40 L47,40 Z", "#2F9BEA"),
-    fillPath("M47,47 L80,47 L80,54 L47,54 Z", "#3FAEF5"),
-    fillPath("M47,61 L80,61 L80,68 L47,68 Z", "#2F9BEA"),
-    fillPath("M47,75 L80,75 L80,79 Q80,82 77,82 L47,82 Z", "#3FAEF5"),
-).joinToString("\n")
 
 // Minimal stroke glyphs on a 4x6 grid; only the characters the calendar icon needs.
 private val GLYPHS: Map<Char, List<List<Pair<Float, Float>>>> = mapOf(
@@ -174,10 +143,11 @@ private fun strokeText(
 }
 
 /**
- * Calendar foreground for one weekday/date, original ColorOS look (1.0.40 one-to-one
- * fix; 1.0.39 shipped a red English weekday, which the user rejected): blue Russian
- * weekday abbreviation (ПН ВТ СР ЧТ ПТ СБ ВС, #1A73E8 as on the stock launcher tile)
- * over a large date number. [dateColor] is dark on the light tile, white at night.
+ * Calendar foreground for one weekday/date, original international ColorOS look
+ * (user screenshot target: small blue ЧТ over large 24): blue Russian weekday
+ * abbreviation (ПН ВТ СР ЧТ ПТ СБ ВС, #1A73E8 as on the stock launcher tile)
+ * over a large date number. [dateColor] is black on the light tile, white on the
+ * black night tile.
  */
 fun bosCalendarForeground(weekday: String, day: Int, dateColor: String): String {
     val weekdayText = strokeText(weekday.uppercase(), 54f, 28f, 7.2f, 10.8f, 2.4f, "#1A73E8", 2.5f)

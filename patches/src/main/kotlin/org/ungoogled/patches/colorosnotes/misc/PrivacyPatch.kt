@@ -385,6 +385,138 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
     log.info("Privacy: 4 NearMeStatistics.onBaseEvent calls removed")
 }
 
+/** Exact-1 void cut; fails loudly if the pinned build changed. */
+private fun BytecodePatchContext.dropExactVoid(className: String, methodName: String, parameterTypes: String) {
+    val matches = mutableClassDefByOrNull(className)?.methods?.filter {
+        it.name == methodName && it.returnType == "V" &&
+            it.parameterTypes.joinToString("") == parameterTypes
+    } ?: throw PatchException("$className not found for $methodName cut")
+    if (matches.size != 1) {
+        throw PatchException("expected 1 $className.$methodName($parameterTypes)V, found ${matches.size}")
+    }
+    val method = matches.single()
+    if (method.implementation == null) {
+        throw PatchException("$className.$methodName has no implementation")
+    }
+    method.addInstructions(0, "return-void")
+    log.info("Privacy: $className.$methodName returns at once (cloud/account/push/AI init disabled)")
+}
+
+/** Exact-1 boolean gate forced false; fails loudly if the pinned build changed. */
+private fun BytecodePatchContext.forceFalseExact(
+    className: String,
+    methodName: String,
+    parameterTypes: String,
+) {
+    val matches = mutableClassDefByOrNull(className)?.methods?.filter {
+        it.name == methodName && it.returnType == "Z" &&
+            it.parameterTypes.joinToString("") == parameterTypes
+    } ?: throw PatchException("$className not found for $methodName cut")
+    if (matches.size != 1) {
+        throw PatchException("expected 1 $className.$methodName($parameterTypes)Z, found ${matches.size}")
+    }
+    val method = matches.single()
+    if (method.implementation == null) {
+        throw PatchException("$className.$methodName has no implementation")
+    }
+    method.addInstructions(0, "const/4 v0, 0x0\nreturn v0")
+    log.info("Privacy: $className.$methodName forced false (cloud AI gate closed)")
+}
+
+/**
+ * Cloud/account/push/AI init cuts (BOS 1.0.41 candidate1).
+ * Device evidence 2026-12-24 23:06:52-23:07:11: six clone process starts;
+ * NoteListFragment is reached, sync-close succeeds, DB counts are 0, then the
+ * process restarts 1.8-4.8 s later. The CloudKit judgeOCloudState
+ * SecurityException (missing INTERNET) is logged and wrapped, so it is
+ * exonerated as the direct fatal; the fatal sits in async init racing after
+ * sync-close. This patch previously removed INTERNET/permissions/components
+ * but left every cloud SDK init entry point live, so they still initialize
+ * each launch without their components, permissions or signature trust.
+ * All six cuts are removed-feature machinery in a no-INTERNET clone; local
+ * notes/folders/search/reminders (AlarmUtils)/share/widgets/paint do not use
+ * them. Deliberately NOT cut in candidate1: closeCloudSync hygiene (completes
+ * successfully), TodoProviderHelper (status -1 early return), DMP search init,
+ * OplusTrack.init/ShareSDK/paint migration/card refresh — the unique
+ * candidate diagnostics log decides if any of those is next.
+ */
+private fun BytecodePatchContext.dropCloudAccountPushAiInits() {
+    // 1. Prime suspect: unguarded plain Thread -> initSync (GlobalScope),
+    //    initAccount (AcAccountManager.init), initPush (HeytapPushManager.init)
+    //    with components/permissions/queries stripped; a throw in the raw
+    //    thread/GlobalScope kills the process shortly after sync-close.
+    //    Caveat: the account SDK deferred never completes, so account/cloud UI
+    //    entries (already dead features) may hang if opened; the device
+    //    checklist must not tap them and must report if they stay visible.
+    dropExactVoid("Lcom/nearme/note/MyApplication;", "ensureNetworkSdksInitialized", "")
+    // 2. CloudKit judge entry: report the same failure state the device log
+    //    already reaches (onError) instead of running the judge IPC, so the
+    //    guide UI settles identically. Interface asserted exactly below.
+    dropCloudKitJudgeEntry()
+    // 3. Unguarded lifecycleScope OPush register/bind. Local note reminders
+    //    are AlarmUtils and are kept.
+    dropExactVoid("Lcom/nearme/note/main/MainActivity;", "registerPushIfNeeded", "")
+    // 4. Legacy cloud sync raw Thread (ocloud authorities, stripped
+    //    permissions). Only this method returns; the surrounding callback is
+    //    untouched so AlarmUtils.init still runs for reminders.
+    dropExactVoid("Lcom/nearme/note/MyApplication;", "initSyncManager", "")
+    // 5. Tangram cloud-config fetch; tingle provider is deleted and there is
+    //    no INTERNET, so the fetch can only fail or binder-hand-off.
+    dropExactVoid("Lcom/nearme/note/util/CloudControlUtil;", "handleCloudControl", "")
+    // 6. AI Ask: stop the DMP binder support check on every list open and
+    //    close the live cloud gate (device log: isAiAskSupportCloud:true).
+    //    Local search is a separate path and is regression-checked on device.
+    dropExactVoid(
+        "Lcom/nearme/note/main/note/NoteListViewModel;",
+        "initAiAskIsSupport",
+        "",
+    )
+    forceFalseExact(
+        "Lcom/nearme/note/main/note/NoteListViewModel;",
+        "isAiAskSupportWithCloud",
+        "Z",
+    )
+}
+
+/**
+ * com.oplus.cloudkit.n.b(w) is the static CloudKit judge entry; w is the
+ * callback interface (onStart/onSuccess/onError(I), measured on 17.1.0).
+ * Prepending onError(2) + return mimics the observed failure state without
+ * running the judge IPC. Both the entry method and the callback interface
+ * method assert exactly one match on the pinned build.
+ */
+private fun BytecodePatchContext.dropCloudKitJudgeEntry() {
+    val callback = mutableClassDefByOrNull("Lcom/oplus/cloudkit/w;")?.methods?.filter {
+        it.name == "onError" && it.returnType == "V" &&
+            it.parameterTypes.joinToString("") == "I"
+    } ?: throw PatchException("Lcom/oplus/cloudkit/w; not found for CloudKit judge cut")
+    if (callback.size != 1) {
+        throw PatchException("expected 1 Lcom/oplus/cloudkit/w;->onError(I)V, found ${callback.size}")
+    }
+    val matches = mutableClassDefByOrNull("Lcom/oplus/cloudkit/n;")?.methods?.filter {
+        it.name == "b" && it.returnType == "V" &&
+            it.parameterTypes.joinToString("") == "Lcom/oplus/cloudkit/w;"
+    } ?: throw PatchException("Lcom/oplus/cloudkit/n; not found for CloudKit judge cut")
+    if (matches.size != 1) {
+        throw PatchException(
+            "expected 1 Lcom/oplus/cloudkit/n;->b(Lcom/oplus/cloudkit/w;)V, found ${matches.size}",
+        )
+    }
+    val method = matches.single()
+    if (method.implementation == null) {
+        throw PatchException("Lcom/oplus/cloudkit/n;->b has no implementation")
+    }
+    method.addInstructions(
+        0,
+        """
+        const/4 v0, 0x2
+        invoke-interface {p0, v0}, Lcom/oplus/cloudkit/w;->onError(I)V
+        return-void
+        """.trimIndent(),
+    )
+    log.info("Privacy: CloudKit judge entry reports onError(2) at once (cloud judge IPC disabled)")
+}
+
 /**
  * No trackers, no cloud: INTERNET and cleartext gone, mic/contacts/location/all-packages/account gone,
  * NearX/HeyTap push/cloud/account/AI-extract/summary/speech/questionnaire components disabled or deleted,
@@ -410,7 +542,7 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no telemetry/push/cloud/AI components, no mic/contacts/location permissions. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
+    description = "No INTERNET, no telemetry/push/cloud/AI components, no mic/contacts/location permissions. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it). Cloud/account/push/AI-Ask SDK inits disabled (they initialized every launch without their components/permissions and the clone died seconds after the note list opened).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_NOTES_CN)
@@ -419,6 +551,7 @@ val privacyPatch = bytecodePatch(
     dependsOn(changePackageNamePatch, manifestPrivacyPatch)
 
     execute {
+        dropCloudAccountPushAiInits()
         dropOplusTrackEvents()
         dropDrsTrackEvents()
         dropNearMeStatisticsCalls()

@@ -12,7 +12,7 @@ private val log = java.util.logging.Logger.getLogger("ColorOSRecorder")
  * and hooks Application.attachBaseContext (install + uncaught handler), Application
  * onCreate entry/exit where overridden, and launcher Activity onCreate/onResume
  * checkpoints (see installBosDiagnosticsHooks). The log lands in
- * Android/data/org.ungoogled.colorosrecorder/files/bos-diagnostics.log for the user to read and send
+ * Android/data/org.ungoogled.colorosrecorder/files/bos-diagnostics-1.0.41-candidate1.log for the user to read and send
  * manually; no network, no identifiers, no audio, recording file names or titles. Default off: the default
  * patch selection is unchanged without it. RecorderApplication does not override onCreate (it lives in the CommonApplication superclass), so app onCreate checkpoints are skipped; attach and activity checkpoints still record.
  */
@@ -20,7 +20,7 @@ private val log = java.util.logging.Logger.getLogger("ColorOSRecorder")
 val diagnosticsPatch = bytecodePatch(
     name = "BOS diagnostics (test only)",
     description = "Test build only: writes a local crash/checkpoint log to " +
-        "Android/data/org.ungoogled.colorosrecorder/files/bos-diagnostics.log so launch failures can be " +
+        "Android/data/org.ungoogled.colorosrecorder/files/bos-diagnostics-1.0.41-candidate1.log so launch failures can be " +
         "diagnosed from evidence. No network, no identifiers, no audio, recording file names or titles. " +
         "Enable manually for one test install, send the log, then delete it and " +
         "re-patch without this patch.",

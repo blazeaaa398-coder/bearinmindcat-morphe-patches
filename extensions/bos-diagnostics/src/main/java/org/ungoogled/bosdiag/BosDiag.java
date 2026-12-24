@@ -18,7 +18,7 @@ import java.util.TimeZone;
  * that die on the splash screen before any UI exists to report from.
  *
  * <p>Written by the opt-in "BOS diagnostics (test only)" patch into
- * {@code Android/data/<clone-package>/files/bos-diagnostics.log} (external files
+ * {@code Android/data/<clone-package>/files/bos-diagnostics-1.0.41-candidate1.log} (external files
  * dir, no extra permission, retrievable in the Files app; internal files dir as
  * fallback). Append + flush + fsync on every line so the last checkpoint before
  * a crash survives process death. Capped at 256 KB with one {@code .old}
@@ -40,10 +40,15 @@ import java.util.TimeZone;
  */
 public final class BosDiag {
 
-    /** Bundle version this diagnostics build shipped in; bump with the bundle. */
-    private static final String BUNDLE_VERSION = "1.0.36";
+    /**
+     * Candidate/bundle this diagnostics build shipped in; bump with every
+     * candidate and final bundle. The log filename carries the same id so a
+     * stale log from an earlier bundle can never be mistaken for fresh
+     * evidence (the 1.0.36 header/filename confusion on 2026-12-24).
+     */
+    private static final String BUNDLE_VERSION = "1.0.41-candidate1";
 
-    private static final String LOG_NAME = "bos-diagnostics.log";
+    private static final String LOG_NAME = "bos-diagnostics-" + BUNDLE_VERSION + ".log";
     private static final long MAX_BYTES = 256L * 1024L;
     private static final Object LOCK = new Object();
 
@@ -178,7 +183,7 @@ public final class BosDiag {
         } catch (Throwable ignored) {
             // Header is best-effort.
         }
-        append("header package=" + sanitize(app.getPackageName())
+        append("header candidate=" + BUNDLE_VERSION + " session=" + timestamp() + " package=" + sanitize(app.getPackageName())
                 + " versionName=" + sanitize(versionName)
                 + " versionCode=" + versionCode
                 + " bundle=" + BUNDLE_VERSION

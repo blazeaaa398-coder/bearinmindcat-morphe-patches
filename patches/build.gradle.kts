@@ -19,6 +19,12 @@ val patchListGeneratorClasspath = configurations.create("patchListGeneratorClass
 dependencies {
     compileOnly(libs.gson)
     patchListGeneratorClasspath(libs.gson)
+    // Pure-Java WebP decoder (BSD-3-Clause), pinned. Only used on the Morphe
+    // Desktop JVM path to decode the original Documents WebP icon at patch
+    // time (stock JDK ImageIO has no WebP reader); on Android, Morphe Manager
+    // decodes via BitmapFactory and this code is never loaded. See
+    // org.ungoogled.patches.shared.OriginalIcons.
+    implementation("com.twelvemonkeys.imageio:imageio-webp:3.15.3")
 }
 
 tasks {

@@ -73,7 +73,7 @@ private fun BytecodePatchContext.hookDiagnosticsAppOnCreateExit(
  * pinned APK per app; every hook asserts exactly one method or the patch fails loudly
  * instead of silently shipping a dump that never records. Behaviour is otherwise
  * unchanged: the extension only appends to
- * Android/data/<clone-package>/files/bos-diagnostics.log, with no network, no
+ * Android/data/<clone-package>/files/bos-diagnostics-1.0.41-candidate1.log, with no network, no
  * identifiers and no user content.
  */
 fun BytecodePatchContext.installBosDiagnosticsHooks(

@@ -29,13 +29,17 @@ private fun Element.childElements(tag: String): List<Element> =
 /**
  * Dynamic-date + dark-mode launcher icon.
  *
- * Stock Calendar's moving date and dark tile come from the ColorOS system icon pack keyed
- * to com.coloros.calendar; the clone (org.ungoogled.coloroscalendar) falls back to the
- * static light vector inside the APK — fixed Chinese weekday, fixed date, white tile at
- * night (device-confirmed 2026-12-24). This patch ships our own adaptive icons for all
- * 217 weekday/date combinations (blue Russian weekday ПН..ВС over a large date, as stock; light tile by
- * day, near-black tile with white date in drawable-night, full-bleed background so the
- * launcher's chosen mask shapes it), declares one activity-alias per combination
+ * Target look is the original international ColorOS launcher icon from the user's
+ * home-screen screenshot: small blue Russian weekday (ЧТ) over a large date (24),
+ * black date on a light tile by day, white date on a black tile at night. The CN
+ * APK only carries a static light vector (fixed Chinese weekday, fixed date 28);
+ * the moving date and dark tile on the stock app come from the ColorOS system icon
+ * pack keyed to com.coloros.calendar, so the clone cannot reuse them. By explicit
+ * user request this patch generates the 217 weekday/date variants (blue Russian
+ * weekday ПН..ВС over a large date in the original tile proportions/typography;
+ * light tile by day, black tile with white date in drawable-night, full-bleed
+ * background so the launcher's chosen mask shapes it), declares one activity-alias
+ * per combination
  * targeting AllInOneActivity, and merges the bos-calendar-icon extension, which enables
  * exactly today's alias from Application.attachBaseContext and from a
  * BOOT_COMPLETED/DATE_CHANGED/TIME_CHANGED/TIMEZONE_CHANGED receiver.
@@ -66,7 +70,7 @@ private val dynamicIconResources = resourcePatch(
                     fgLightPaths = bosCalendarForeground(WEEKDAY_LABELS.getValue(weekday), day, "#17171A"),
                     fgNightPaths = bosCalendarForeground(WEEKDAY_LABELS.getValue(weekday), day, "#FFFFFF"),
                     bgLight = "#FFFFFF",
-                    bgNight = "#101012",
+                    bgNight = "#000000",
                 )
                 icons++
             }
@@ -165,11 +169,13 @@ private val dynamicIconResources = resourcePatch(
 
 @Suppress("unused")
 val dynamicIconPatch = bytecodePatch(
-    name = "Dynamic date and dark icon",
-    description = "Launcher icon shows today's weekday and date and follows dark mode " +
-        "(own adaptive icons, 217 weekday/date aliases switched at midnight/boot/first launch). " +
-        "Weekday abbreviation is Russian (ПН ВТ СР ЧТ ПТ СБ ВС), blue as stock. The home-screen shortcut may flicker or be recreated " +
-        "when the date alias switches at midnight.",
+    name = "Original icon (day/night)",
+    description = "Original international ColorOS Calendar icon style: blue Russian weekday " +
+        "(ПН ВТ СР ЧТ ПТ СБ ВС) over today's real date, black date on a light tile by day, " +
+        "white date on a black tile at night (217 generated weekday/date variants switched " +
+        "at midnight/boot/first launch, matching the stock international launcher look). " +
+        "The home-screen shortcut may flicker or be recreated when the date alias switches " +
+        "at midnight.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_CALENDAR)

@@ -327,6 +327,32 @@ private fun BytecodePatchContext.dropCloudAndSubscriptionCards() {
 }
 
 /**
+ * Tangram cloud-config load (BOS 1.0.41 candidate1, single-variable cut).
+ * Device evidence after 1.0.40: Calendar clone still exits after terms/full
+ * permission and on relaunch; the only log received was the stale 1.0.36 zoom
+ * crash, so the remaining agreeInternet-gated init paths were re-audited
+ * statically. CloudOperate.setCloudParamAndLoad(Context) is called from the
+ * b0() IO coroutine only when agreeInternet is true — i.e. first after terms
+ * acceptance and on every relaunch, exactly the reported symptom — and drives
+ * Tangram cloud-config service registration plus MSP IPC (ad/holiday/task-BR/
+ * switch/sub-card config loads) in the re-signed, INTERNET-less clone whose
+ * cloud components and vendor permissions this patch removes. None of it
+ * serves the local calendar: CalendarProvider CRUD, Google events via the
+ * system sync adapter, reminders, widgets and month/week/day views use local
+ * defaults without cloud config. Questionnaire/initLog/HeytapID and
+ * recovery/migration/fragment/WindowUtils paths are deliberately NOT stacked
+ * in candidate1; if the clone still exits, the unique candidate diagnostics
+ * log decides the next targeted cut.
+ */
+private fun BytecodePatchContext.dropCloudOperateConfigLoad() {
+    dropExactVoid(
+        "Lcom/coloros/calendar/app/cloudconfig/CloudOperate;",
+        "setCloudParamAndLoad",
+        "Landroid/content/Context;",
+    )
+}
+
+/**
  * DRS OplusTrack (com.oplus.drs.statistics.*), the statistics SDK this build actually bundles. Every DRS
  * agent (app start, page visit, common/dynamic events, exception, user action, static period data) funnels
  * into SimplerRouter.addTrackEvent, which dispatches to IRecorder implementations: ContentProviderRecorder
@@ -419,6 +445,7 @@ val privacyPatch = bytecodePatch(
     execute {
         dropPostConsentSdkInits()
         dropCloudAndSubscriptionCards()
+        dropCloudOperateConfigLoad()
         dropZoomWindowObserverRegistration()
         dropDrsTrackEvents()
         dropSeedlingTrackUploads()
