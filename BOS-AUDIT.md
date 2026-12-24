@@ -1,5 +1,22 @@
 # BOS fork audit
 
+## v2.10.48 (2026-12-24) — ColorOS Calendar telemetry hand-off fix
+Device run of bundle 1.0.30 failed in `Remove trackers and network access`:
+`OplusTrack's ProxyRecorder.addTrackEvent not found`. Dex inspection of stock
+Calendar 17.9.0 shows this build bundles the newer DRS OplusTrack
+(com.oplus.drs.statistics.*); the older com.oplus.statistics.record.ProxyRecorder
+the launcher ports cut does not exist here. Privacy patch now cuts the measured
+binder hand-offs instead: DRS SimplerRouter.addTrackEvent (funnel for all DRS
+agents) and ContentProviderRecorder.addTrackEvent (statistics provider),
+Seedling StatisticsTrackUtil uploadBusinessTrack/uploadTechTrack (pantanal ums
+provider), and all 5 call sites of framework NearMeStatistics.onBaseEvent
+(nop; exact count asserted). Manifest <queries> telemetry provider authorities
+(statistics/support/DCC/DRS/htms, 8 occurrences) and htms/pantanal.ums/utrace
+package visibility removed; OCar authority kept. NearX track uploads over
+OkHttp and dies with INTERNET removal. No new network/permissions/trackers;
+patch code only removes things from the target app.
+
+
 Verified in code on 2026-12-17:
 - ColorOS apps: `Remove telemetry` is default on. It stops OplusTrack/DCS/DCC/DRS
   statistics reaching OPPO's statistics service on OPPO/OnePlus/realme phones.
