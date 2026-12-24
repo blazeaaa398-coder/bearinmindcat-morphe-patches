@@ -292,7 +292,7 @@ private fun BytecodePatchContext.dropPostConsentSdkInits() {
 
 /**
  * Cloud-sync ability gate + subscription-card inits (BOS 1.0.40, same crash family).
- * cb7.a() is "cloud-sync ability present AND agreeInternet": the Allow click's
+ * cb7.a() (dex Lcb7;) is "cloud-sync ability present AND agreeInternet": the Allow click's
  * commonAgreeOps calls wc3 cloud/push init directly (setAdminIsLoginToCloudSync,
  * initCloudSyncConfig, initPushAgent, trigRecoveryNow) unguarded behind that gate, and
  * async cloud load / CloudKit observer / cloud login-logout hooks key off it too.
@@ -320,8 +320,8 @@ private fun BytecodePatchContext.forceFalseExact(className: String, methodName: 
 }
 
 private fun BytecodePatchContext.dropCloudAndSubscriptionCards() {
-    forceFalseExact("Ldefpackage/cb7;", "a")
-    forceFalseExact("Ldefpackage/cb7;", "b")
+    forceFalseExact("Lcb7;", "a")
+    forceFalseExact("Lcb7;", "b")
     dropExactVoid("Lcom/android/calendar/AllInOneActivity;", "Y", "")
     dropExactVoid("Lcom/android/calendar/ui/main/calendar/month/MonthFragment;", "a0", "")
 }
