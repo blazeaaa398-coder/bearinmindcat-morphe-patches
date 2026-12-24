@@ -6,8 +6,11 @@ import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import org.ungoogled.patches.colorosgallery.ColorOsGalleryCnConstants.COMPATIBILITY_COLOROS_GALLERY_CN
 import org.w3c.dom.Document
 import org.w3c.dom.Element
@@ -35,12 +38,13 @@ private fun Document.elements(tag: String): List<Element> =
  * manifest patch). MediaStore write consent needs NO permission: trash/delete/move/edit-save go
  * through createTrashRequest/createDeleteRequest/createWriteRequest dialogs.
  *
- * MANAGE_EXTERNAL_STORAGE is KEPT (user choice, variant A stock behaviour, 2026-12-24): the
- * stock permission gate (PermissionsGuideActivity) waits for All-files access via
- * Environment.isExternalStorageManager() and loops forever when the declaration is removed,
- * because Settings cannot grant what the manifest does not request. Keeping the declaration
- * restores stock delete/edit/move without per-operation consent dialogs; the user grants
- * All-files manually, and with INTERNET removed the broad local access cannot exfiltrate.
+ * MANAGE_EXTERNAL_STORAGE is KEPT (user choice, variant A stock behaviour, 2026-12-24):
+ * keeping the declaration lets Settings grant All-files access, which restores stock
+ * delete/edit/move without per-operation consent dialogs; the user grants it manually, and
+ * with INTERNET removed the broad local access cannot exfiltrate. (The guide-screen loop
+ * seen on device was NOT this declaration: it was the type-0 base-permission gate requiring
+ * ACCESS_MEDIA_LOCATION, which this patch removes — see neutralizeMediaLocationGate below.
+ * The type-1 All-files guide is a separate screen reached only after the base gate passes.)
  * MANAGE_MEDIA is NOT requested by this build at all (0 hits) — it stays in the removed set
  * as a guard, and the exact removed-count assertion will fail loudly if a same-version
  * variant carries it, forcing a re-audit rather than a silent change of behaviour.
@@ -424,6 +428,79 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 }
 
 /**
+ * Permission-guide loop fix (device-proven on 1.0.34, fresh install, "Allow all" chosen):
+ * the base-permission gate array zob0.a is built in zob0.<clinit> from exactly three
+ * const-strings — READ_MEDIA_VIDEO, ACCESS_MEDIA_LOCATION, READ_MEDIA_IMAGES (measured
+ * order in classes.dex) — and BasePermissionsActivity requests the missing subset of that
+ * array. ACCESS_MEDIA_LOCATION is removed from the manifest above, so Android auto-denies
+ * it instantly with no dialog; any denial launches PermissionsGuideActivity type 0, whose
+ * onResume finishes only when all three are granted. Impossible in the clone: tap Enable
+ * re-requests the undeclared permission, instant deny, photos flash behind the guide, back
+ * to the same screen forever. All-files (type-1 guide) is never reached.
+ *
+ * Fix: replace the ACCESS_MEDIA_LOCATION const-string in zob0.<clinit> with a duplicate
+ * READ_MEDIA_IMAGES. Array length stays 3 (a caller iterates a hardcoded i < 3), the gate
+ * then requires images+video only, and ACCESS_MEDIA_LOCATION stays undeclared, so EXIF GPS
+ * remains stripped. The guide itself is NOT bypassed: a legitimate media denial still
+ * shows it. Every other zob0.a consumer measured across all 18 dex files is a permission
+ * check of the same kind (MainActivity, BasePermissionsActivity, PermissionsGuideActivity,
+ * CTAHelper, Collage/AbsPermission, editor/search/recycle-bin activities, the disabled
+ * ocloudsync code, aiunit helpers); the only behaviour change for them is that the check
+ * passes on images+video and location-dependent UI proceeds with stripped EXIF, which is
+ * already the clone's state. Assert-or-fail on the pinned build: exactly one zob0 class,
+ * exactly one <clinit>, exactly the three measured const-strings, exactly one
+ * ACCESS_MEDIA_LOCATION among them, and the array stored to zob0.a in the same method.
+ */
+private fun BytecodePatchContext.neutralizeMediaLocationGate() {
+    val gateClass = "Lcom/oplus/aiunit/vision/zob0;"
+    val cls = mutableClassDefByOrNull(gateClass)
+        ?: throw PatchException("zob0 permission-gate class not found — unexpected Gallery build, re-audit first")
+    val clinits = cls.methods.filter { it.name == "<clinit>" }
+    if (clinits.size != 1) {
+        throw PatchException("expected exactly 1 zob0.<clinit>, found ${clinits.size}")
+    }
+    val clinit = clinits.single()
+    val instructions = clinit.implementation?.instructions?.toList()
+        ?: throw PatchException("zob0.<clinit> has no implementation")
+    val constStrings = instructions.mapIndexedNotNull { index, insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? StringReference
+            ?: return@mapIndexedNotNull null
+        if (insn.opcode.name != "CONST_STRING") return@mapIndexedNotNull null
+        index to ref.string
+    }
+    val expected = listOf(
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.ACCESS_MEDIA_LOCATION",
+        "android.permission.READ_MEDIA_IMAGES",
+    )
+    if (constStrings.map { it.second } != expected) {
+        throw PatchException(
+            "zob0.<clinit> const-strings ${constStrings.map { it.second }} != measured $expected — re-audit first",
+        )
+    }
+    val storesGateArray = instructions.any { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+        ref != null && ref.definingClass == gateClass && ref.name == "a" &&
+            ref.type == "[Ljava/lang/String;"
+    }
+    if (!storesGateArray) {
+        throw PatchException("zob0.<clinit> does not store the gate array to zob0.a — re-audit first")
+    }
+    val (index, _) = constStrings.single { it.second == "android.permission.ACCESS_MEDIA_LOCATION" }
+    val register = (instructions[index] as? OneRegisterInstruction)?.registerA
+        ?: throw PatchException("zob0.<clinit> ACCESS_MEDIA_LOCATION const-string has no register")
+    clinit.replaceInstruction(
+        index,
+        "const-string v$register, \"android.permission.READ_MEDIA_IMAGES\"",
+    )
+    log.info(
+        "Privacy: media-location gate element neutralised " +
+            "(zob0.a now requires READ_MEDIA_IMAGES + READ_MEDIA_VIDEO only; " +
+            "ACCESS_MEDIA_LOCATION stays undeclared, EXIF GPS stripped)",
+    )
+}
+
+/**
  * No trackers, no cloud: INTERNET and cleartext gone, location/EXIF-GPS/mic/contacts gone,
  * MANAGE_EXTERNAL_STORAGE kept for stock behaviour (user grants All-files manually; the stock
  * permission gate loops without the declaration) and MANAGE_MEDIA absent, cloud-album/sync/
@@ -446,7 +523,7 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no telemetry/push/cloud/AI components. All-files access kept for stock delete/edit behaviour (grant it manually when the app asks). ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
+    description = "No INTERNET, no telemetry/push/cloud/AI components. All-files access kept for stock delete/edit behaviour (grant it manually when the app asks). Permission-guide loop fixed: the base gate no longer requires the removed ACCESS_MEDIA_LOCATION, so Allow all for photos/videos closes the guide; EXIF GPS stays stripped. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_GALLERY_CN)
@@ -455,5 +532,6 @@ val privacyPatch = bytecodePatch(
     execute {
         dropDrsTrackEvents()
         dropNearMeStatisticsCalls()
+        neutralizeMediaLocationGate()
     }
 }
