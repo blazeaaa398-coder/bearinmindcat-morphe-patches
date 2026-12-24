@@ -239,7 +239,10 @@ private val manifestPrivacyPatch = resourcePatch(
                     (actions.item(it) as Element).getAttribute("android:name") ==
                         "android.content.action.DOCUMENTS_PROVIDER"
                 } || provider.getAttribute("android:permission") == "android.permission.MANAGE_DOCUMENTS"
-                val isFileProvider = "FileProvider" in name || "fileprovider" in name.lowercase()
+                // Exact class only: a blanket *FileProvider exemption would also spare
+                // com.heytap.log.kit.file.LogFileProvider (HeyTap log surface, measured
+                // present) — that one must be deleted like the other log providers.
+                val isFileProvider = name == "androidx.core.content.FileProvider"
                 if (isDocumentsProvider || isFileProvider) continue
                 if (DISABLED_COMPONENT_MARKERS.any { it in name }) {
                     provider.parentNode.removeChild(provider)

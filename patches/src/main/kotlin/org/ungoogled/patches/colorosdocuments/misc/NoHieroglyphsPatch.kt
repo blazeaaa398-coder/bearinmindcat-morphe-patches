@@ -185,9 +185,10 @@ val noHieroglyphsPatch = resourcePatch(
                 "only ${replaced + blanked} Han default strings handled; expected ~659 on 17.2.4",
             )
         }
-        if (replaced == 0) {
-            throw PatchException("Han default strings found but none had a Russian translation")
-        }
+        // No replaced>0 guard: measured on the exact APK (local patch reproduction
+        // 2026-12-24), Han default strings are CN-only strings with NO values-ru
+        // counterpart at all (replaced == 0, everything blanked). Blanking is the
+        // mechanism here, not a failure; the handled-count guard above is the check.
 
         var hidden = 0
         res.listFiles { f -> f.isDirectory && (f.name == "layout" || f.name.startsWith("layout-")) }
