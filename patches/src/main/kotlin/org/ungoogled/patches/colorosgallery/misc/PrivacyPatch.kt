@@ -35,11 +35,14 @@ private fun Document.elements(tag: String): List<Element> =
  * manifest patch). MediaStore write consent needs NO permission: trash/delete/move/edit-save go
  * through createTrashRequest/createDeleteRequest/createWriteRequest dialogs.
  *
- * MANAGE_MEDIA / MANAGE_EXTERNAL_STORAGE: the design decision is that both are removed so the
- * clone asks per operation like a normal app instead of silently rewriting the library (more
- * consent dialogs than stock, by design). Measured: MANAGE_EXTERNAL_STORAGE is requested and is
- * removed below; MANAGE_MEDIA is NOT requested by this build at all (0 hits) — it stays in the
- * set as a guard, and the exact removed-count assertion (74) will fail loudly if a same-version
+ * MANAGE_EXTERNAL_STORAGE is KEPT (user choice, variant A stock behaviour, 2026-12-24): the
+ * stock permission gate (PermissionsGuideActivity) waits for All-files access via
+ * Environment.isExternalStorageManager() and loops forever when the declaration is removed,
+ * because Settings cannot grant what the manifest does not request. Keeping the declaration
+ * restores stock delete/edit/move without per-operation consent dialogs; the user grants
+ * All-files manually, and with INTERNET removed the broad local access cannot exfiltrate.
+ * MANAGE_MEDIA is NOT requested by this build at all (0 hits) — it stays in the removed set
+ * as a guard, and the exact removed-count assertion will fail loudly if a same-version
  * variant carries it, forcing a re-audit rather than a silent change of behaviour.
  * Also removed with a visible cost: ACCESS_MEDIA_LOCATION + location set (EXIF GPS stripped,
  * map/location grouping dies — MapActivity is disabled below), READ_MEDIA_AUDIO (audio files
@@ -56,9 +59,10 @@ private fun Document.elements(tag: String): List<Element> =
  * through the ColorOS privacy service / device credential, which device testing has to prove.
  *
  * Every remaining OPPO/HeyTap/Oplus vendor uses-permission is removed by the prefix sweep in the
- * manifest patch (42 of the 74): signature-level trust the re-signed clone cannot hold anyway.
- * The explicit set below covers the other 32. 87 requested − 74 removed = 13 kept
- * (9 android.* + 4 of the clone's own renamed declared permissions).
+ * manifest patch (42 of the removed): signature-level trust the re-signed clone cannot hold
+ * anyway. 87 requested − 72 removed = 15 kept (ACCESS_NETWORK_STATE and
+ * MANAGE_EXTERNAL_STORAGE kept deliberately, plus media/core and the clone's own renamed
+ * declared permissions).
  */
 // ACCESS_NETWORK_STATE is deliberately KEPT (1.0.33 crash fix): bundled SDK init
 // (incl. DRS NetworkUtil) calls ConnectivityManager.getActiveNetworkInfo()/
@@ -93,7 +97,6 @@ private val REMOVED_PERMISSIONS = setOf(
     "android.permission.READ_EXTERNAL_STORAGE",
     "android.permission.WRITE_EXTERNAL_STORAGE",
     "android.permission.WRITE_MEDIA_STORAGE",
-    "android.permission.MANAGE_EXTERNAL_STORAGE",
     // Absent in the measured build (see doc above); guard entry, contributes 0 to the count.
     "android.permission.MANAGE_MEDIA",
     "android.permission.NFC",
@@ -317,9 +320,10 @@ private val manifestPrivacyPatch = resourcePatch(
         )
         // INTERNET must have been there to remove; if it was not, this is not the expected CN build.
         if (!internetSeen) throw PatchException("INTERNET permission not found — unexpected Gallery build, re-audit first")
-        // Measured exact counts for 17.31.8 [CN]: 87 uses-permissions, 74 removed, 13 kept;
+        // Measured exact counts for 17.31.8 [CN]: 87 uses-permissions, 72 removed, 15 kept
+        // (ACCESS_NETWORK_STATE + MANAGE_EXTERNAL_STORAGE kept deliberately, see above);
         // 45 components disabled, 17 providers deleted; all 3 media permissions present and kept.
-        if (removedPermissions != 73) throw PatchException("expected 73 permissions removed, removed $removedPermissions")
+        if (removedPermissions != 72) throw PatchException("expected 72 permissions removed, removed $removedPermissions")
         if (disabledComponents != 45) throw PatchException("expected 45 components disabled, disabled $disabledComponents")
         if (deletedProviders != 17) throw PatchException("expected 17 providers deleted, deleted $deletedProviders")
         if (mediaPermissionsKept != 3) {
@@ -421,8 +425,9 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 
 /**
  * No trackers, no cloud: INTERNET and cleartext gone, location/EXIF-GPS/mic/contacts gone,
- * MANAGE_EXTERNAL_STORAGE gone and MANAGE_MEDIA absent so deletes/edits go through MediaStore
- * consent dialogs, cloud-album/sync/account/push/AI-card/map/cast/pay components disabled or
+ * MANAGE_EXTERNAL_STORAGE kept for stock behaviour (user grants All-files manually; the stock
+ * permission gate loops without the declaration) and MANAGE_MEDIA absent, cloud-album/sync/
+ * account/push/AI-card/map/cast/pay components disabled or
  * deleted (45 + 17, measured), telemetry <queries> visibility removed, and every measured binder
  * hand-off to OPPO's statistics providers/services returns at once or is removed at the call
  * site (DRS SimplerRouter + ContentProviderRecorder, 4 NearMeStatistics calls). NearX track
@@ -441,7 +446,7 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no telemetry/push/cloud/AI components, media access kept with consent flows. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
+    description = "No INTERNET, no telemetry/push/cloud/AI components. All-files access kept for stock delete/edit behaviour (grant it manually when the app asks). ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_GALLERY_CN)
