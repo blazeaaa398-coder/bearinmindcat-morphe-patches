@@ -314,6 +314,76 @@ private fun BytecodePatchContext.dropHandOff(className: String, methodName: Stri
     log.info("Privacy: $className.$methodName returns at once")
 }
 
+
+/**
+ * Device-proven background crash (BOS diagnostics, bundle 1.0.36, File Manager 17.14.0
+ * on PLG110): AppSwitch init (appswitch/c.c -> h -> g -> j) opens the ColorOS scene
+ * service provider com.oplus.sceneservice.lightprovider, which is gated by the signature
+ * vendor permission oppo.permission.OPPO_COMPONENT_SAFE. The re-signed clone cannot hold
+ * that permission, so acquireUnstableContentProviderClient throws SecurityException on a
+ * background dispatcher and kills the process. Redeclaring the vendor permission cannot
+ * help without OPPO's signature.
+ *
+ * Two measured LightProvider opens exist in this build and both are unguarded at the
+ * acquire call (only the later provider call is try/caught):
+ * 1. appswitch/c.j(Context, List, List) — updateNewConfigToSceneService, the exact
+ *    crashing method. It only pushes the third-app AppSwitch package/activity lists to
+ *    the scene service; local browsing/copy/move/archive/delete/search do not use it.
+ * 2. Lh63;->s(Context)Z — checkSmartSceneSupportSwitchKeyOn, called by InitHelper
+ *    checkNeedInit (Lro3;->a) and the unsupported-reason telemetry helper (Lgq7;->N0).
+ *    Cutting only c.j would move the same SecurityException to this call during DMP/AppSwitch
+ *    init, so it returns false ("scene-service switch off"), which is also the truthful
+ *    state for a clone that may not talk to the scene service.
+ * The neighbouring paths are already guarded and stay untouched: OplusAppSwitchManager
+ * register/unregisterAppSwitchObserver in c.g are try/caught, the Settings.System write in
+ * c.i catches SecurityException, h63.r only reads scene-service package meta-data and catches
+ * NameNotFoundException, and ThirdAppPackageChangeHelper.registerReceiver merely names
+ * OPPO_COMPONENT_SAFE as the broadcast permission senders must hold (the registering app
+ * does not need to hold it).
+ */
+private fun BytecodePatchContext.dropAppSwitchSceneService() {
+    val appSwitchClass = "Lcom/coloros/filemanager/appswitch/c;"
+    val updateMatches = mutableClassDefByOrNull(appSwitchClass)?.methods?.filter {
+        it.name == "j" && it.returnType == "V" &&
+            it.parameterTypes.joinToString("") ==
+            "Landroid/content/Context;Ljava/util/List;Ljava/util/List;"
+    } ?: throw PatchException("$appSwitchClass not found for AppSwitch scene-service cut")
+    if (updateMatches.size != 1) {
+        throw PatchException(
+            "expected 1 AppSwitch c.j(Context,List,List)V, found ${updateMatches.size}",
+        )
+    }
+    val updateMethod = updateMatches.single()
+    if (updateMethod.implementation == null) {
+        throw PatchException("AppSwitch c.j has no implementation")
+    }
+    updateMethod.addInstructions(0, "return-void")
+    log.info("Privacy: AppSwitch c.j returns at once (scene-service LightProvider update disabled)")
+
+    val utilClass = "Lh63;"
+    val checkMatches = mutableClassDefByOrNull(utilClass)?.methods?.filter {
+        it.name == "s" && it.returnType == "Z" &&
+            it.parameterTypes.joinToString("") == "Landroid/content/Context;"
+    } ?: throw PatchException("$utilClass not found for AppSwitch scene-service cut")
+    if (checkMatches.size != 1) {
+        throw PatchException(
+            "expected 1 h63.s(Context)Z, found ${checkMatches.size}",
+        )
+    }
+    val checkMethod = checkMatches.single()
+    if (checkMethod.implementation == null) {
+        throw PatchException("h63.s has no implementation")
+    }
+    checkMethod.addInstructions(
+        0,
+        """
+            const/4 v0, 0x0
+            return v0
+        """,
+    )
+    log.info("Privacy: h63.s returns false (scene-service LightProvider check disabled)")
+}
+
 /**
  * DRS OplusTrack (com.oplus.drs.statistics.*), measured in this build: 41 defined classes under
  * com/oplus/drs/, addTrackEvent references on SimplerRouter (13 invoke sites), IRecorder
@@ -415,13 +485,15 @@ val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
     description = "No INTERNET, cloud drives, LAN/neighbour/PC-connect, ads or account. " +
         "⚠ Local file management kept incl. MANAGE_EXTERNAL_STORAGE (all-files access) ONLY because INTERNET " +
-        "is removed in this same patch — never re-add INTERNET to this clone. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
+        "is removed in this same patch — never re-add INTERNET to this clone. ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it). " +
+        "AppSwitch scene-service (LightProvider) access is disabled: it needs a signature vendor permission the clone cannot hold and crashed launch.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_FILE_MANAGER_CN)
     dependsOn(manifestPrivacyPatch)
 
     execute {
+        dropAppSwitchSceneService()
         dropDrsTrackEvents()
         dropNearMeStatisticsCalls()
     }

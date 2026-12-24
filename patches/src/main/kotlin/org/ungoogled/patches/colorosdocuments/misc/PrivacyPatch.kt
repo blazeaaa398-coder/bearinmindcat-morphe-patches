@@ -27,27 +27,30 @@ private fun Document.elements(tag: String): List<Element> =
  * document or fetch anything itself, whatever its code tries. The binder channels
  * INTERNET removal does not close are cut in bytecode below.
  *
- * File access, decided explicitly and preserved from the prepared draft: opening
- * documents needs NO broad permission. VIEW/EDIT intents from other apps carry a
- * per-file URI grant (com.yozo.DispatchActivity handles them in-APK), the system
- * picker/SAF grants per-file consent. So MANAGE_EXTERNAL_STORAGE (measured: declared)
- * is REMOVED, android:requestLegacyExternalStorage (measured: true) is set false, and
- * READ_MEDIA_* / legacy READ/WRITE_EXTERNAL_STORAGE are measured ABSENT — nothing to
- * remove, and they are not listed as dead entries. Visible cost: a stock-style "all
- * documents on this phone" scan / recent-files list built on broad storage access will
- * come up empty or picker-only in the clone.
- * CONSCIOUS-EXCEPTION RULE, if device test proves the recent-files list is core and
- * cannot work picker-only: MANAGE_EXTERNAL_STORAGE may be re-added ONLY paired with NO
- * INTERNET (the File Manager pairing) — neither half is acceptable without the other,
- * and INTERNET must never come back. That is a one-line revert here plus a release-note
- * flag, decided with Бос, not silently.
+ * File access, device-proven 2026-12-24: the clone opens, but with
+ * MANAGE_EXTERNAL_STORAGE removed it cannot be granted All-files access at all, so the
+ * stock-style "all documents on this phone" scan/search/recent list cannot find the
+ * user's documents; picker/SAF per-file grants are not a substitute for that core flow.
+ * So the conscious exception is now taken, exactly as pre-agreed: the stock
+ * MANAGE_EXTERNAL_STORAGE declaration is KEPT, ONLY paired with NO INTERNET (the File
+ * Manager pairing) — neither half is acceptable without the other, INTERNET must never
+ * come back, and the manifest patch asserts the pair and fails loudly otherwise. The
+ * user still grants "All files access" manually in system settings; Android does not
+ * grant it silently. android:requestLegacyExternalStorage (measured: true on stock) is
+ * set false: broad access on modern Android comes from the All-files grant
+ * (Environment.isExternalStorageManager, which the scan/permission code checks), not
+ * from the legacy flag. READ_MEDIA_* / legacy READ/WRITE_EXTERNAL_STORAGE are measured
+ * ABSENT — nothing to remove, and they are not listed as dead entries. The only
+ * ACCESS_MEDIA_LOCATION reference in the APK is Glide's optional EXIF-location check
+ * (not declared on stock either); it is not a scan gate and stays undeclared.
  *
  * Also removed (measured declared): network-state/Wi-Fi, CHANGE_NETWORK_STATE,
  * QUERY_ALL_PACKAGES, RECORD_AUDIO (voice annotation / cloud STT surface),
  * REQUEST_INSTALL_PACKAGES (self-update downloads), SYSTEM_ALERT_WINDOW,
  * INTERACT_ACROSS_USERS + _FULL, MOUNT_UNMOUNT_FILESYSTEMS, and every OPPO/HeyTap
  * vendor permission (sidebar, dmp, interconnect, ipemanager, metis, safe-*, cloud
- * ACCESS_CLOUD, component-safe — 26 entries). Measured total removed: 38 entries.
+ * ACCESS_CLOUD, component-safe — 26 entries). Measured total removed: 36 entries
+ * (MANAGE_EXTERNAL_STORAGE kept, see above).
  * CAMERA, location, contacts, accounts, media and Bluetooth permissions from the
  * prepared list are measured ABSENT on this build (doc-scan goes through external
  * OCR/camera surfaces) and are not listed.
@@ -77,8 +80,9 @@ private val REMOVED_PERMISSIONS = setOf(
     "android.permission.INTERACT_ACROSS_USERS",
     "android.permission.INTERACT_ACROSS_USERS_FULL",
     "android.permission.MOUNT_UNMOUNT_FILESYSTEMS",
-    // All-files access: removed by default, see the conscious-exception rule above.
-    "android.permission.MANAGE_EXTERNAL_STORAGE",
+    // MANAGE_EXTERNAL_STORAGE is deliberately NOT listed: kept only because INTERNET
+    // is removed in this same patch — see the file-access note above. The manifest
+    // patch asserts INTERNET was present-and-removed AND All-files stayed declared.
 )
 
 /**
@@ -117,14 +121,20 @@ private val DISABLED_COMPONENT_MARKERS = listOf(
 )
 
 private val manifestPrivacyPatch = resourcePatch(
-    description = "Removes INTERNET and unneeded permissions; disables telemetry/cloud/AI components.",
+    description = "Removes INTERNET and unneeded permissions; disables telemetry/cloud/AI components. " +
+        "⚠ Keeps MANAGE_EXTERNAL_STORAGE (all-files access) ONLY because INTERNET is removed in this same patch — " +
+        "never re-add INTERNET to this clone.",
 ) {
     execute {
         var removedPermissions = 0
         var disabledComponents = 0
+        var internetWasPresent = false
+        var manageExternalKept = false
         document("AndroidManifest.xml").use { manifest ->
             for (element in manifest.elements("uses-permission") + manifest.elements("uses-permission-sdk-23")) {
                 val name = element.getAttribute("android:name")
+                if (name == "android.permission.INTERNET") internetWasPresent = true
+                if (name == "android.permission.MANAGE_EXTERNAL_STORAGE") manageExternalKept = true
                 // Every OPPO/HeyTap/Andes safe/cloud permission is signature-level trust
                 // the re-signed clone cannot hold anyway; requesting them only documents
                 // intent. Drop them all. The clone's own declared permissions were
@@ -152,8 +162,9 @@ private val manifestPrivacyPatch = resourcePatch(
             // (recent list, annotations DB, settings).
             application.setAttribute("android:usesCleartextTraffic", "false")
             application.setAttribute("android:allowBackup", "false")
-            // Measured true on stock; legacy storage access goes with
-            // MANAGE_EXTERNAL_STORAGE (picker/SAF only, see REMOVED_PERMISSIONS).
+            // Measured true on stock. Broad access comes from the manually granted
+            // All-files permission (isExternalStorageManager), not the legacy flag,
+            // so the clone does not request legacy external-storage behaviour.
             application.setAttribute("android:requestLegacyExternalStorage", "false")
             if (application.hasAttribute("android:networkSecurityConfig")) {
                 application.removeAttribute("android:networkSecurityConfig")
@@ -250,10 +261,23 @@ private val manifestPrivacyPatch = resourcePatch(
                 throw PatchException("expected 6 telemetry query packages, found $removedQueryPackages")
             }
         }
-        log.info("Privacy: $removedPermissions permissions removed, $disabledComponents components disabled/removed")
-        // Measured on 17.2.4: 38 uses-permission entries removed, 43 components
-        // disabled/deleted. Exact, loud — a wrong build fails instead of half-applying.
-        if (removedPermissions != 37) throw PatchException("expected 37 permissions removed, found $removedPermissions")
+        log.info(
+            "Privacy: $removedPermissions permissions removed, $disabledComponents components disabled/removed, " +
+                "INTERNET was present: $internetWasPresent, MANAGE_EXTERNAL_STORAGE kept: $manageExternalKept",
+        )
+        // ⚠ The pair is the design: all-files access is retained ONLY with INTERNET gone.
+        // If either half does not hold on this manifest, fail loudly rather than ship
+        // the dangerous half (or a clone that cannot scan for documents).
+        if (!internetWasPresent) {
+            throw PatchException("INTERNET permission not found — unexpected Documents build, re-audit first")
+        }
+        if (!manageExternalKept) {
+            throw PatchException("MANAGE_EXTERNAL_STORAGE not found — unexpected Documents build, re-audit first")
+        }
+        // Measured on 17.2.4: 36 uses-permission entries removed (All-files kept),
+        // 43 components disabled/deleted. Exact, loud — a wrong build fails instead
+        // of half-applying.
+        if (removedPermissions != 36) throw PatchException("expected 36 permissions removed, found $removedPermissions")
         if (disabledComponents != 43) throw PatchException("expected 43 cloud/AI/telemetry components, found $disabledComponents")
     }
 }
@@ -364,7 +388,10 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
 @Suppress("unused")
 val privacyPatch = bytecodePatch(
     name = "Remove trackers and network access",
-    description = "No INTERNET, no telemetry/cloud/AI components; local viewing/editing stays (picker/SAF file access). ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
+    description = "No INTERNET, no telemetry/cloud/AI components; local viewing/editing and document scan/search stay. " +
+        "⚠ MANAGE_EXTERNAL_STORAGE (all-files access) kept ONLY because INTERNET is removed in this same patch — " +
+        "grant it in Settings > Special access > All files access; never re-add INTERNET to this clone. " +
+        "ACCESS_NETWORK_STATE kept (connectivity state only; bundled SDK init crashes without it).",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_COLOROS_DOCUMENTS_CN)
