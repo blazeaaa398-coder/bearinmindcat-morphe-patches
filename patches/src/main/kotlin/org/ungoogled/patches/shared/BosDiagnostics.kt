@@ -66,8 +66,9 @@ private fun BytecodePatchContext.hookDiagnosticsAppOnCreateExit(
 /**
  * Installs the BOS diagnostics hooks into one ColorOS clone: Application.attachBaseContext
  * (log install + uncaught-exception handler, before ContentProvider init), Application
- * onCreate entry/exit checkpoints where the app class overrides onCreate itself
- * ([hookAppOnCreate] false when onCreate lives in a superclass that may be shared), and
+ * onCreate entry/exit checkpoints where onCreate is defined in the app class or its
+ * measured app-specific superclass ([appOnCreateClass]; [hookAppOnCreate] false when no
+ * safe onCreate definition exists), and
  * launcher Activity onCreate/onResume checkpoints. Class names are measured on the exact
  * pinned APK per app; every hook asserts exactly one method or the patch fails loudly
  * instead of silently shipping a dump that never records. Behaviour is otherwise
@@ -80,6 +81,7 @@ fun BytecodePatchContext.installBosDiagnosticsHooks(
     mainActivityClass: String,
     hookAppOnCreate: Boolean,
     log: java.util.logging.Logger,
+    appOnCreateClass: String = applicationClass,
 ) {
     hookDiagnosticsEntry(
         applicationClass,
@@ -91,13 +93,13 @@ fun BytecodePatchContext.installBosDiagnosticsHooks(
     var hooks = 1
     if (hookAppOnCreate) {
         hookDiagnosticsEntry(
-            applicationClass,
+            appOnCreateClass,
             "onCreate",
             "",
             "invoke-static {}, $BOS_DIAG->checkpointAppOnCreateIn()V",
             log,
         )
-        hookDiagnosticsAppOnCreateExit(applicationClass, log)
+        hookDiagnosticsAppOnCreateExit(appOnCreateClass, log)
         hooks += 2
     }
     hookDiagnosticsEntry(

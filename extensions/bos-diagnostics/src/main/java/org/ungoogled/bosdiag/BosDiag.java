@@ -3,6 +3,7 @@ package org.ungoogled.bosdiag;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Process;
 
 import java.io.File;
@@ -151,6 +152,32 @@ public final class BosDiag {
         } catch (Throwable ignored) {
             // Header is best-effort.
         }
+        boolean accessNetworkStateDeclared = false;
+        boolean manageExternalStorageDeclared = false;
+        try {
+            PackageInfo withPermissions = app.getPackageManager()
+                    .getPackageInfo(app.getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS);
+            if (withPermissions != null && withPermissions.requestedPermissions != null) {
+                for (String permission : withPermissions.requestedPermissions) {
+                    if ("android.permission.ACCESS_NETWORK_STATE".equals(permission)) {
+                        accessNetworkStateDeclared = true;
+                    }
+                    if ("android.permission.MANAGE_EXTERNAL_STORAGE".equals(permission)) {
+                        manageExternalStorageDeclared = true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // Header is best-effort.
+        }
+        String allFilesManager = "na";
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                allFilesManager = String.valueOf(Environment.isExternalStorageManager());
+            }
+        } catch (Throwable ignored) {
+            // Header is best-effort.
+        }
         append("header package=" + sanitize(app.getPackageName())
                 + " versionName=" + sanitize(versionName)
                 + " versionCode=" + versionCode
@@ -159,7 +186,10 @@ public final class BosDiag {
                 + " model=" + sanitize(Build.MODEL)
                 + " android=" + sanitize(Build.VERSION.RELEASE)
                 + " sdk=" + Build.VERSION.SDK_INT
-                + " build=" + sanitize(Build.DISPLAY));
+                + " build=" + sanitize(Build.DISPLAY)
+                + " accessNetworkStateDeclared=" + accessNetworkStateDeclared
+                + " manageExternalStorageDeclared=" + manageExternalStorageDeclared
+                + " allFilesManager=" + allFilesManager);
     }
 
     private static void writeCrash(Thread thread, Throwable error) {
@@ -248,6 +278,9 @@ public final class BosDiag {
             return "null";
         }
         String cleaned = value.replace('\n', ' ').replace('\r', ' ').trim();
+        // Exception messages can embed user file paths; the dump must not carry them.
+        cleaned = cleaned.replaceAll("/storage/[^\\s:]+", "/storage/<redacted>");
+        cleaned = cleaned.replaceAll("/data/(?:data|user)/[^\\s:]+", "/data/<redacted>");
         if (cleaned.length() > 500) {
             cleaned = cleaned.substring(0, 500) + "...";
         }

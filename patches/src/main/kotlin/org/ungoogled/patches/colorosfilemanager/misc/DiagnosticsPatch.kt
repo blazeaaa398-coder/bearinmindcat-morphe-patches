@@ -14,7 +14,7 @@ private val log = java.util.logging.Logger.getLogger("ColorOSFileManager")
  * checkpoints (see installBosDiagnosticsHooks). The log lands in
  * Android/data/org.ungoogled.colorosfilemanager/files/bos-diagnostics.log for the user to read and send
  * manually; no network, no identifiers, no file names or paths. Default off: the default
- * patch selection is unchanged without it. FileManagerApplication does not override onCreate (it lives in the MainApplication superclass), so app onCreate checkpoints are skipped; attach and activity checkpoints still record.
+ * patch selection is unchanged without it. FileManagerApplication does not override onCreate; the measured app-specific superclass com.oplus.filemanager.MainApplication defines it, so onCreate entry/exit checkpoints hook there.
  */
 @Suppress("unused")
 val diagnosticsPatch = bytecodePatch(
@@ -33,7 +33,8 @@ val diagnosticsPatch = bytecodePatch(
         installBosDiagnosticsHooks(
             applicationClass = "Lcom/oplus/filemanager/FileManagerApplication;",
             mainActivityClass = "Lcom/oplus/filemanager/main/ui/MainActivity;",
-            hookAppOnCreate = false,
+            hookAppOnCreate = true,
+            appOnCreateClass = "Lcom/oplus/filemanager/MainApplication;",
             log = log,
         )
     }
