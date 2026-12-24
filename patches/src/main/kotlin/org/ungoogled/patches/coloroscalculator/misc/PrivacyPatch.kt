@@ -72,7 +72,7 @@ private val VENDOR_PERMISSION_PREFIXES = listOf(
  * one component in CN 17.4.4 (8 total): live-currency ExchangeRateActivity, FinTools container,
  * feedback (both processes), plugin framework (PluginService, InternetAgreeService,
  * PluginConfirmActivity), floating-window service. Standard/scientific/history and the offline unit
- * converter (rates ship as assets/*_rate.json, measured) do not touch any of these.
+ * converter (rates ship as assets/…_rate.json, measured) do not touch any of these.
  * Currency honesty: the Converter tab's category list is built in code, so the currency category
  * inside Converter cannot be removed by manifest/layout edits alone. What this patch does: no
  * INTERNET (rates can never refresh or phone home), standalone exchange activity disabled, currency

@@ -30,7 +30,7 @@ private fun Document.elements(tag: String): List<Element> =
  * FOREGROUND_SERVICE, POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED, SCHEDULE_EXACT_ALARM, VIBRATE, WAKE_LOCK
  * (note reminders) and the clone's own renamed DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION. Contradictions
  * with the pre-audit design, now measured fact: there is no CAMERA permission (in-app scanning never held
- * it; picker/system-camera intents remain), no READ_MEDIA_*/legacy storage, no location, no contacts, no
+ * it; picker/system-camera intents remain), no READ_MEDIA_* / legacy storage, no location, no contacts, no
  * USE_BIOMETRIC/USE_FINGERPRINT (locked-notes unlock therefore cannot be plain BiometricPrompt under this
  * manifest — see REPORT.md), no USE_EXACT_ALARM. Present and removed beyond the original list:
  * READ_FRAME_BUFFER, REQUEST_INSTALL_PACKAGES, SYSTEM_OVERLAY_WINDOW, FOREGROUND_SERVICE_DATA_SYNC

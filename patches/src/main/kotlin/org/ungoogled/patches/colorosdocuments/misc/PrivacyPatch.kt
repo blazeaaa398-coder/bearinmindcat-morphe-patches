@@ -32,7 +32,7 @@ private fun Document.elements(tag: String): List<Element> =
  * per-file URI grant (com.yozo.DispatchActivity handles them in-APK), the system
  * picker/SAF grants per-file consent. So MANAGE_EXTERNAL_STORAGE (measured: declared)
  * is REMOVED, android:requestLegacyExternalStorage (measured: true) is set false, and
- * READ_MEDIA_*/legacy READ/WRITE_EXTERNAL_STORAGE are measured ABSENT — nothing to
+ * READ_MEDIA_* / legacy READ/WRITE_EXTERNAL_STORAGE are measured ABSENT — nothing to
  * remove, and they are not listed as dead entries. Visible cost: a stock-style "all
  * documents on this phone" scan / recent-files list built on broad storage access will
  * come up empty or picker-only in the clone.

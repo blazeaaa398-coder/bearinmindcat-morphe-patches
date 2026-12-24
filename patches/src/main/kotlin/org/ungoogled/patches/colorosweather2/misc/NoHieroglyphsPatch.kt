@@ -16,6 +16,9 @@ private val log = java.util.logging.Logger.getLogger("ColorOSWeatherCN")
 private fun Document.elements(tag: String): List<Element> =
     getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as Element } }
 
+private fun Element.elements(tag: String): List<Element> =
+    getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as Element } }
+
 private fun parse(file: File): Document =
     DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
 
