@@ -102,22 +102,27 @@ private fun decodeWithImageIo(bytes: ByteArray, label: String): DecodedIcon {
     val spi = spiClass.getDeclaredConstructor().newInstance()
     val reader = spiClass.getMethod("createReaderInstance").invoke(spi)
         ?: throw PatchException("could not create WebP reader for $label")
+    // Invoke through the public javax.imageio.ImageReader API: the
+    // TwelveMonkeys WebPImageReader class itself is not public, so reflective
+    // invoke on methods obtained from reader.javaClass throws
+    // IllegalAccessException (repro-proven on Morphe Desktop 2026-12-24).
+    val imageReader = Class.forName("javax.imageio.ImageReader")
     try {
         val stream = imageIo.getMethod("createImageInputStream", Any::class.java)
             .invoke(null, ByteArrayInputStream(bytes))
             ?: throw PatchException("could not open image stream for $label")
-        reader.javaClass.getMethod(
+        imageReader.getMethod(
             "setInput",
             Any::class.java,
             Boolean::class.javaPrimitiveType,
             Boolean::class.javaPrimitiveType,
         ).invoke(reader, stream, true, true)
-        val webpImage = reader.javaClass.getMethod("read", Int::class.javaPrimitiveType)
+        val webpImage = imageReader.getMethod("read", Int::class.javaPrimitiveType)
             .invoke(reader, 0)
             ?: throw PatchException("WebP reader returned no image for $label")
         return bufferedImagePixels(webpImage)
     } finally {
-        runCatching { reader.javaClass.getMethod("dispose").invoke(reader) }
+        runCatching { imageReader.getMethod("dispose").invoke(reader) }
     }
 }
 
