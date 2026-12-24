@@ -1,9 +1,13 @@
 package org.ungoogled.patches.coloroscalendar.misc
 
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
+import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
-import org.ungoogled.patches.coloros.dropOplusTrackEvents
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import org.ungoogled.patches.coloroscalendar.ColorOsCalendarConstants.COMPATIBILITY_COLOROS_CALENDAR
 import org.w3c.dom.Document
 import org.w3c.dom.Element
@@ -15,10 +19,15 @@ private fun Document.elements(tag: String): List<Element> =
 
 /**
  * Permissions a calendar does not need. Removing INTERNET is the load-bearing change: without it no bundled
- * SDK (NearX/DCC/HeyTap/AMap/ads, 13 native libs) can exfiltrate anything itself. The one channel INTERNET
- * removal does not close on a ColorOS phone is binder IPC to OPPO's statistics service, which uploads on the
- * app's behalf — dropOplusTrackEvents() below cuts that at the SDK's single hand-off point, the same cut the
- * bearinmindcat ColorOS launcher ports use. Kept: READ/WRITE_CALENDAR, POST_NOTIFICATIONS, VIBRATE,
+ * SDK (NearX/DCC/HeyTap/AMap/ads, 13 native libs) can exfiltrate anything itself. The channels INTERNET
+ * removal does not close on a ColorOS phone are binder IPC to OPPO's statistics providers/services, which
+ * upload on the app's behalf. Measured on 17.9.0 (dex inspection): this build bundles the newer DRS
+ * OplusTrack (com.oplus.drs.statistics.*), not the older com.oplus.statistics.record.ProxyRecorder the
+ * launcher ports cut — that class does not exist here, which is why the first version of this patch failed
+ * on device. The bytecode cuts below close every measured binder hand-off: DRS SimplerRouter (the funnel
+ * all DRS agents call) and ContentProviderRecorder (content://com.oplus.statistics.provider), Seedling
+ * StatisticsTrackUtil uploads (content://com.oplus.pantanal.ums.track), and the 5 call sites of the
+ * framework's NearMeStatistics.onBaseEvent. Kept: READ/WRITE_CALENDAR, POST_NOTIFICATIONS, VIBRATE,
  * RECEIVE_BOOT_COMPLETED, SCHEDULE_EXACT_ALARM/USE_EXACT_ALARM, WAKE_LOCK, FOREGROUND_SERVICE (reminders),
  * GET_ACCOUNTS + sync-settings reads (account list), READ_CONTACTS is removed (attendee picker degrades to
  * manual entry; re-add if Бос uses invite-by-contact).
@@ -132,6 +141,55 @@ private val manifestPrivacyPatch = resourcePatch(
                     disabledComponents++
                 }
             }
+
+            // <queries> visibility declarations for the telemetry providers/services cut in bytecode
+            // below. Measured on 17.9.0: 5 provider elements carrying 8 telemetry authority occurrences
+            // (statistics provider/support, DCC track, DRS track, HeyTap htms binder; one element also
+            // names com.oplus.ocar.OCarEntryProvider, which is kept). Visibility alone moves no data,
+            // but with the hand-offs cut the clone has no reason to resolve these packages at all.
+            val telemetryAuthorities = setOf(
+                "com.oplus.statistics.provider",
+                "com.oplus.statistics.support.provider",
+                "com.oplus.dcc.provider.TrackContentProvider",
+                "com.oplus.framework.network.drs.sdk.track",
+                "com.heytap.htms.BinderProvider",
+            )
+            var removedAuthorities = 0
+            for (provider in manifest.elements("provider").filter {
+                (it.parentNode as? Element)?.tagName == "queries"
+            }) {
+                val authorities = provider.getAttribute("android:authorities")
+                    .split(';').map { it.trim() }.filter { it.isNotEmpty() }
+                val kept = authorities.filter { it !in telemetryAuthorities }
+                removedAuthorities += authorities.size - kept.size
+                if (kept.isEmpty()) {
+                    provider.parentNode.removeChild(provider)
+                } else if (kept.size != authorities.size) {
+                    provider.setAttribute("android:authorities", kept.joinToString(";"))
+                }
+            }
+            val telemetryPackages = setOf(
+                "com.heytap.htms", "com.oplus.pantanal.ums", "com.oplus.utrace.agent",
+            )
+            var removedQueryPackages = 0
+            for (pkg in manifest.elements("package").filter {
+                (it.parentNode as? Element)?.tagName == "queries"
+            }) {
+                if (pkg.getAttribute("android:name") in telemetryPackages) {
+                    pkg.parentNode.removeChild(pkg)
+                    removedQueryPackages++
+                }
+            }
+            log.info(
+                "Privacy: $removedAuthorities telemetry query authorities and " +
+                    "$removedQueryPackages telemetry query packages removed",
+            )
+            if (removedAuthorities < 5) {
+                throw PatchException("only $removedAuthorities telemetry query authorities found")
+            }
+            if (removedQueryPackages != telemetryPackages.size) {
+                throw PatchException("only $removedQueryPackages telemetry query packages found")
+            }
         }
         log.info("Privacy: $removedPermissions permissions removed, $disabledComponents components disabled/removed")
         if (removedPermissions < 30) throw PatchException("only $removedPermissions permissions removed")
@@ -139,10 +197,91 @@ private val manifestPrivacyPatch = resourcePatch(
     }
 }
 
+/** Makes one measured void hand-off method return at once; fails loudly if the pinned build changed. */
+private fun BytecodePatchContext.dropHandOff(className: String, methodName: String, parameterTypes: String) {
+    val method = mutableClassDefByOrNull(className)?.methods?.firstOrNull {
+        it.name == methodName && it.returnType == "V" &&
+            it.parameterTypes.joinToString("") == parameterTypes
+    } ?: throw PatchException("$className.$methodName($parameterTypes) not found")
+    method.addInstructions(0, "return-void")
+    log.info("Privacy: $className.$methodName returns at once")
+}
+
+/**
+ * DRS OplusTrack (com.oplus.drs.statistics.*), the statistics SDK this build actually bundles. Every DRS
+ * agent (app start, page visit, common/dynamic events, exception, user action, static period data) funnels
+ * into SimplerRouter.addTrackEvent, which dispatches to IRecorder implementations: ContentProviderRecorder
+ * inserts into content://com.oplus.statistics.provider/track_event (plus /support and
+ * content://com.oplus.framework.network.drs.sdk.track), and an obfuscated recorder starts a service with
+ * an Intent. Cutting SimplerRouter stops the funnel before any recorder runs; cutting
+ * ContentProviderRecorder as well closes the provider hand-off even if called directly. The older
+ * com.oplus.statistics.record.ProxyRecorder the launcher ports cut does not exist in this build.
+ */
+private fun BytecodePatchContext.dropDrsTrackEvents() {
+    val params = "Landroid/content/Context;Ljava/lang/String;Lcom/oplus/drs/statistics/data/TrackEvent;"
+    dropHandOff("Lcom/oplus/drs/statistics/record/SimplerRouter;", "addTrackEvent", params)
+    dropHandOff("Lcom/oplus/drs/statistics/record/ContentProviderRecorder;", "addTrackEvent", params)
+}
+
+/**
+ * Seedling statistics uploads hand events to content://com.oplus.pantanal.ums.track (business/technology)
+ * over binder. Both upload entry points return at once; the $default synthetic wrappers delegate to them.
+ */
+private fun BytecodePatchContext.dropSeedlingTrackUploads() {
+    val params = "Landroid/content/Context;Ljava/lang/String;Ljava/util/Map;Ljava/lang/String;"
+    dropHandOff("Lcom/oplus/seedling/sdk/statistics/StatisticsTrackUtil;", "uploadBusinessTrack", params)
+    dropHandOff("Lcom/oplus/seedling/sdk/statistics/StatisticsTrackUtil;", "uploadTechTrack", params)
+}
+
+/**
+ * com.heytap.statistics.NearMeStatistics is not in the APK — it is ColorOS framework code the app calls
+ * directly, so there is no SDK method to cut. Measured on 17.9.0: exactly 5 call sites of
+ * onBaseEvent(Context, int, BaseEvent), all in obfuscated app classes. Each invoke becomes a nop
+ * (void return, no move-result to fix up), the same call-site cut the ColorOS camera telemetry patch
+ * uses for the log service. Any other count means the pinned build changed and the patch fails loudly
+ * instead of leaving a live channel.
+ */
+private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
+    val nearMe = "Lcom/heytap/statistics/NearMeStatistics;"
+    val callSiteClasses = mutableListOf<String>()
+    classDefForEach { classDef ->
+        for (method in classDef.methods) {
+            method.implementation?.instructions?.forEach { insn ->
+                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    ?: return@forEach
+                if (ref.definingClass == nearMe && ref.name == "onBaseEvent") {
+                    callSiteClasses += classDef.type
+                }
+            }
+        }
+    }
+    if (callSiteClasses.size != 5) {
+        throw PatchException("expected 5 NearMeStatistics.onBaseEvent call sites, found ${callSiteClasses.size}")
+    }
+    var replaced = 0
+    for (type in callSiteClasses.distinct()) {
+        mutableClassDefBy(type).methods.forEach { method ->
+            val instructions = method.implementation?.instructions?.toList() ?: return@forEach
+            instructions.forEachIndexed { index, insn ->
+                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    ?: return@forEachIndexed
+                if (ref.definingClass == nearMe && ref.name == "onBaseEvent") {
+                    // replaceInstruction keeps labels (and any try range starting on the call).
+                    method.replaceInstruction(index, "nop")
+                    replaced++
+                }
+            }
+        }
+    }
+    if (replaced != 5) throw PatchException("replaced $replaced of 5 NearMeStatistics.onBaseEvent calls")
+    log.info("Privacy: 5 NearMeStatistics.onBaseEvent calls removed")
+}
+
 /**
  * No trackers, no hieroglyphs' network half: INTERNET and cleartext gone, location/mic/contacts/all-packages
- * gone, NearX/DCC/HeyTap push/cloud/ads/AMap components disabled or deleted, and OplusTrack's event hand-off
- * returns at once so OPPO's statistics service receives nothing over binder either.
+ * gone, NearX/DCC/HeyTap push/cloud/ads/AMap components disabled or deleted, and every measured binder
+ * hand-off to OPPO's statistics providers/services returns at once or is removed at the call site, so
+ * nothing reaches them either. NearX track uploads over OkHttp and dies with INTERNET.
  * What dies with it, by design: weather, holiday/subscription downloads, HeyTap cloud sync and push,
  * AMap location in event editor, Breeno/assistant cards, course timetable sync. Core calendar, Google
  * accounts via the system CalendarProvider, reminders and widgets' local data do not need any of it.
@@ -159,6 +298,8 @@ val privacyPatch = bytecodePatch(
     dependsOn(manifestPrivacyPatch)
 
     execute {
-        dropOplusTrackEvents()
+        dropDrsTrackEvents()
+        dropSeedlingTrackUploads()
+        dropNearMeStatisticsCalls()
     }
 }
