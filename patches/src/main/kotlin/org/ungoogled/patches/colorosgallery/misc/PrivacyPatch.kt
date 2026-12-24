@@ -6,6 +6,7 @@ import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
@@ -465,7 +466,7 @@ private fun BytecodePatchContext.neutralizeMediaLocationGate() {
     val constStrings = instructions.mapIndexedNotNull { index, insn ->
         val ref = (insn as? ReferenceInstruction)?.reference as? StringReference
             ?: return@mapIndexedNotNull null
-        if (insn.opcode.name != "CONST_STRING") return@mapIndexedNotNull null
+        if (insn.opcode != Opcode.CONST_STRING) return@mapIndexedNotNull null
         index to ref.string
     }
     val expected = listOf(
