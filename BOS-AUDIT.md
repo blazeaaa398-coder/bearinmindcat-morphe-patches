@@ -36,3 +36,25 @@ Verified in code on 2026-12-17:
   on by default would break GIFs, stickers, translation, AI tools
   and language downloads. Already-patched apps keep their saved
   in-app switch states until re-patched / data cleared.
+
+- ColorOS Calendar (v2.10.46, 2026-12-24): new patch set for stock
+  `com.coloros.calendar` 17.9.0 only (audited build 17009000). Three
+  default-on patches, patch code only, applied locally in Morphe Manager;
+  no modified OPPO APK is produced or redistributed.
+  `Change package name` clones it beside stock as
+  `org.ungoogled.coloroscalendar` (package, all provider authorities,
+  declared permissions and code literals move; stock untouched).
+  `Remove trackers and network access` removes INTERNET/cleartext,
+  location/mic/contacts/all-packages/media and OPPO/HeyTap vendor
+  permissions, disables NearX/DCC/HeyTap push/cloud/log/AMap/ads
+  components and the subscription authenticator/sync adapter, and cuts
+  OplusTrack's binder hand-off. Weather, subscription downloads, HeyTap
+  cloud/push, AMap, Breeno cards and CalDAV/Feishu/DingTalk logins die
+  by design; Google calendars keep working via the system
+  CalendarProvider. `No hieroglyphs, hide lunar UI` overwrites Chinese
+  default strings with the stock ru (option en) translations — stock has
+  no Ukrainian resources — blanks Han string-array entries and hides
+  lunar/almanac/horoscope layout views; the month-cell lunar sub-label
+  is code-drawn and may remain until first device test. Runtime is
+  unproven: first launch on device decides. Rollback: uninstall the
+  clone; stock was never touched.
