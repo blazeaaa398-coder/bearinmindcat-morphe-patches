@@ -21,9 +21,13 @@ private val renamed = mutableMapOf<String, String>()
 
 /**
  * A name of the app's own moved under [new]: one under the package keeps its suffix, any other gets the new
- * package in front. Measured on 17.9.0: 42 providers, authorities also outside the package
- * (com.coloros.providers.calendar, com.coloros.task, com.oplus.statistics.provider,
- * com.heytap.htms.BinderProvider, com.android.calendar.* card/search authorities).
+ * package in front. Measured on 17.9.0: 37 application providers carrying 37 authority entries
+ * (36 unique; CloudAcrossProcDataProvider is declared twice with the same authority), authorities
+ * also outside the package (com.coloros.providers.calendar, com.coloros.task,
+ * com.android.calendar.* card/search authorities). The manifest's 5 further <provider> elements
+ * sit inside <queries> — visibility declarations for other apps' authorities
+ * (com.heytap.htms.BinderProvider, com.oplus.statistics.provider, DCC track) — and are not renamed:
+ * they name other packages, and the audit's original "42 providers" count conflated the two.
  * NOTE: com.android.calendar.* authorities are this app's own card/search providers, not the system
  * CalendarProvider authority (com.android.calendar itself, which no provider here claims) — they move too,
  * otherwise install beside stock dies on conflicting provider. Google sync is unaffected: it lives in the
@@ -41,7 +45,7 @@ private val DECLARATIONS = setOf("permission", "permission-group", "permission-t
 /**
  * Installs ColorOS Calendar beside the stock system app under its own package name. Same-package install over
  * stock is impossible (different signer, system app), so everything Android requires to be unique moves:
- * the package, all 42 provider authorities, the 2 declared permissions
+ * the package, all 37 provider authority entries, the 2 declared permissions
  * (calendar.permission.COMPONENT_SAFE_PROTECT, com.coloros.calendar.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)
  * and their uses/guards, launcher shortcut target packages, and in code the literals of those names
  * (dex: com.coloros.calendar x464 raw, content://com.coloros... x43 hardcoded URIs).
@@ -75,6 +79,7 @@ val changePackageNamePatch = bytecodePatch(
                 val new = packageName.value!!
                 renamed.clear()
                 var authorities = 0
+                val authorityNames = mutableListOf<String>()
                 var permissions = 0
 
                 document("AndroidManifest.xml").use { manifest ->
@@ -103,7 +108,7 @@ val changePackageNamePatch = bytecodePatch(
                     val application = manifest.elements("application").single()
                     for (provider in manifest.elements("provider").filter { it.parentNode == application }) {
                         val list = provider.getAttribute("android:authorities").split(';').filter { it.isNotBlank() }
-                        list.forEach { renamed[it] = moved(it, new); authorities++ }
+                        list.forEach { renamed[it] = moved(it, new); authorities++; authorityNames += it }
                         provider.setAttribute("android:authorities", list.joinToString(";") { renamed.getValue(it) })
                     }
                     if (renamed.values.any { it == old }) throw PatchException("a declared name did not move")
@@ -133,10 +138,21 @@ val changePackageNamePatch = bytecodePatch(
                     }
                 }
 
-                log.info("Package rename: $authorities authorities, $permissions permissions, $shortcuts shortcut targets")
-                // Measured against 17.9.0: 42 providers (some multi-authority), 2 declared permissions.
-                if (authorities < 42) throw PatchException("package rename found only $authorities authorities")
-                if (permissions < 2) throw PatchException("package rename found only $permissions permissions")
+                val uniqueAuthorities = authorityNames.toSet().size
+                log.info(
+                    "Package rename: $authorities authority entries ($uniqueAuthorities unique) " +
+                        "${authorityNames.sorted()}, $permissions permissions, $shortcuts shortcut targets",
+                )
+                // Measured against 17.9.0 (and confirmed on device, Morphe Manager 2.12.0): 37 application
+                // providers, 37 authority entries, 36 unique, 2 declared permissions. The 5 <queries>
+                // provider declarations are other apps' authorities and stay. Compatibility is pinned to
+                // 17.9.0, so exact counts are the wrong-build guard.
+                if (authorities != 37 || uniqueAuthorities != 36) {
+                    throw PatchException(
+                        "package rename found $authorities authority entries ($uniqueAuthorities unique), expected 37 (36 unique)",
+                    )
+                }
+                if (permissions != 2) throw PatchException("package rename found $permissions permissions, expected 2")
             }
         },
     )
