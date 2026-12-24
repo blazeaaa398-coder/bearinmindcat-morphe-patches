@@ -58,3 +58,20 @@ Verified in code on 2026-12-17:
   is code-drawn and may remain until first device test. Runtime is
   unproven: first launch on device decides. Rollback: uninstall the
   clone; stock was never touched.
+
+- ColorOS Calendar fix (v2.10.47, 2026-12-24): first device patch run
+  (Morphe Manager 2.12.0) failed in `Change package name` with "package
+  rename found only 37 authorities". Root cause was the assertion, not
+  the rename: the manifest has 37 application providers (37 authority
+  entries, 36 unique — CloudAcrossProcDataProvider is declared twice)
+  plus 5 `<provider>` visibility declarations inside `<queries>` naming
+  other apps' authorities, which must not be renamed; the audit had
+  counted all 42 provider elements. Assertion now expects the measured
+  37 entries / 36 unique / 2 declared permissions exactly. Same audit
+  pass found the next failure before it shipped: default strings are
+  mostly English, only 416 contain Han and none has a ru counterpart,
+  so `No hieroglyphs` would have replaced 0 and tripped its `<500`
+  assertion after blanking them; it now asserts replaced+blanked >= 300,
+  and the en option reads the default English strings as its source
+  (values-en holds only 4 strings). No other behavior change. Runtime
+  still unproven; rollback: uninstall the clone.
