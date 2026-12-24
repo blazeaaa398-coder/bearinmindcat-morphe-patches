@@ -287,8 +287,9 @@ private fun BytecodePatchContext.dropDrsTrackEvents() {
 
 /**
  * com.heytap.statistics.NearMeStatistics is ColorOS framework code, not in the APK, so
- * there is no SDK method to cut. Measured on 17.2.4: exactly 1 call site of
- * onBaseEvent. The invoke becomes a nop (void return, no move-result to fix up).
+ * there is no SDK method to cut. Morphe-visible count on 17.2.4: exactly 2 call
+ * sites of onBaseEvent (static dex audit counted 1; local patch reproduction
+ * 2026-12-24 found 2 — the Morphe count is the assertion). The invoke becomes a nop (void return, no move-result to fix up).
  * Any other count means the pinned build changed and the patch fails loudly.
  */
 private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
@@ -305,8 +306,8 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
             }
         }
     }
-    if (callSiteClasses.size != 1) {
-        throw PatchException("expected 1 NearMeStatistics.onBaseEvent call site, found ${callSiteClasses.size}")
+    if (callSiteClasses.size != 2) {
+        throw PatchException("expected 2 NearMeStatistics.onBaseEvent call sites, found ${callSiteClasses.size}")
     }
     var replaced = 0
     for (type in callSiteClasses.distinct()) {
@@ -323,8 +324,8 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
             }
         }
     }
-    if (replaced != 1) throw PatchException("replaced $replaced of 1 NearMeStatistics.onBaseEvent calls")
-    log.info("Privacy: 1 NearMeStatistics.onBaseEvent call removed")
+    if (replaced != 2) throw PatchException("replaced $replaced of 2 NearMeStatistics.onBaseEvent calls")
+    log.info("Privacy: 2 NearMeStatistics.onBaseEvent calls removed")
 }
 
 /**
@@ -334,8 +335,8 @@ private fun BytecodePatchContext.dropNearMeStatisticsCalls() {
  * summarize/chat/writing, cloud fonts, cloud translate, HeyTap account, feedback,
  * questionnaire and ads components disabled or deleted, auto-backup off, and every
  * measured binder hand-off to OPPO's statistics providers returns at once or is removed
- * at the call site (DRS SimplerRouter + ContentProviderRecorder, 1 NearMeStatistics
- * call). Measured cloud/AI hosts (tcs-convert-cn.heytapmobi.com, aip-gw-cn.allawntech.com,
+ * at the call site (DRS SimplerRouter + ContentProviderRecorder, 2 NearMeStatistics
+ * calls). Measured cloud/AI hosts (tcs-convert-cn.heytapmobi.com, aip-gw-cn.allawntech.com,
  * iwisdom.apps.coloros.com, fanyidoc.cdn.bcebos.com, feedback heytapmobi hosts) die
  * with INTERNET; no host-literal rewriting is needed or done.
  * What dies with it, by design: HeyTap account/cloud save, AI summarize/translate/
