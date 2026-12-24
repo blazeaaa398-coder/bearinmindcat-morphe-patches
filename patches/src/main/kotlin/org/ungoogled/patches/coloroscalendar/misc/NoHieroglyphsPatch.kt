@@ -43,13 +43,14 @@ private val LUNAR_VIEW_IDS = setOf(
 )
 
 /**
- * Why hieroglyphs appear at all: stock ships en/ru/nl/de/fr/zh but no uk, and the default (values)
- * strings are Chinese. A Ukrainian-locale phone falls back to default = Chinese. Fix at the source:
- * overwrite every default string that contains Han characters with the same-named string from
- * values-ru (or values-en), so any locale without its own translation falls back to Russian/English,
- * never Chinese. Strings with no ru/en counterpart are blanked rather than left in Chinese.
- * Format specifiers are preserved because the replacement is the vendor's own translation of the
- * same string resource.
+ * Why hieroglyphs appear at all: stock ships ru/nl/de/fr/zh but no uk, so a Ukrainian-locale phone
+ * falls back to the default (values) strings. Measured on 17.9.0, the default strings are mostly
+ * English (2,714 strings); exactly 416 contain Han — CN-only almanac/assistant/cloud strings with no
+ * ru or en counterpart. Fix at the source: overwrite every default string that contains Han
+ * characters with the same-named string from values-ru where one exists, and blank the rest rather
+ * than leave Chinese. For the en option the translation source is the default English itself
+ * (values-en holds only 4 strings), merged under any values-en overrides. Format specifiers are
+ * preserved because replacements are the vendor's own translation of the same string resource.
  */
 @Suppress("unused")
 val noHieroglyphsPatch = resourcePatch(
@@ -73,8 +74,19 @@ val noHieroglyphsPatch = resourcePatch(
         decode("res/values", "res/values-ru", "res/values-en", "res/layout", "res/layout-*")
         val res = this["res"]
 
-        val sourceDir = File(res, "values-${language.value}")
         val translations = mutableMapOf<String, String>()
+        if (language.value == "en") {
+            // English is the default language of this build: values-en holds only 4 strings, so the
+            // non-Han default strings are the English source and values-en merely overrides them.
+            File(res, "values").listFiles { f -> f.name.endsWith(".xml") }?.forEach { file ->
+                parse(file).elements("string").forEach { element ->
+                    if (!HAN.containsMatchIn(element.textContent)) {
+                        translations[element.getAttribute("name")] = element.textContent
+                    }
+                }
+            }
+        }
+        val sourceDir = File(res, "values-${language.value}")
         sourceDir.listFiles { f -> f.name.endsWith(".xml") }?.forEach { file ->
             parse(file).elements("string").forEach { element ->
                 translations[element.getAttribute("name")] = element.textContent
@@ -115,7 +127,12 @@ val noHieroglyphsPatch = resourcePatch(
             if (touched) save(document, file)
         }
         log.info("Hieroglyphs: $replaced default strings replaced from values-${language.value}, $blanked blanked")
-        if (replaced < 500) throw PatchException("only $replaced Chinese default strings replaced")
+        // Measured on 17.9.0: 416 default strings contain Han and none has a ru counterpart, so nearly
+        // all are blanked, not replaced (plus Han string-array entries). Assert the total handled,
+        // with margin for decode differences; a wrong build finds ~0 and still fails loudly.
+        if (replaced + blanked < 300) {
+            throw PatchException("only ${replaced + blanked} Chinese default strings replaced or blanked")
+        }
 
         var hidden = 0
         res.listFiles { f -> f.isDirectory && (f.name == "layout" || f.name.startsWith("layout-")) }
