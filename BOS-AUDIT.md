@@ -92,3 +92,20 @@ Verified in code on 2026-12-17:
   and the en option reads the default English strings as its source
   (values-en holds only 4 strings). No other behavior change. Runtime
   still unproven; rollback: uninstall the clone.
+
+## v2.10.64 (2026-12-25) — upstream v2.10.7 merge, ColorOS clones removed
+Merged bearinmindcat v2.10.7: dual microG-RE package support
+(`app.revanced.android.gms` + `app.morphe.android.gms`) for Gmail, Maps,
+Photos and Translate; Gmail extra-compact list is now a Settings toggle
+(patch included by default, switch off by default, no visual change);
+Maps hide-reviews (runtime switch off by default); Maps 120 Hz
+navigation fix; power-saving black bars fix.
+BOS changes on top: Maps WhatsApp button is opt-in — patch default off
+and in-app switch default off, so the approved Maps look and package
+visibility are unchanged unless explicitly enabled. All BOS ColorOS CN
+clone patches (Calendar, Notes, Clock, Calculator, Recorder, Gallery,
+File Manager, Weather, Documents; `org.ungoogled.coloros*` clone
+packages) and their shared helpers (BosDiagnostics/BosIcons/
+OriginalIcons) are removed from this fork; stock ColorOS apps are used
+as-is. Gmail/Maps glass capsule patches untouched by the merge.
+Not device-tested; candidate-first via BOS bundle 1.0.42-candidate1.
