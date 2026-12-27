@@ -1,7 +1,7 @@
 {
- "created_at": "2026-12-27T19:20:00",
- "description": "BOS fork v2.10.82 - Maps glass fix from day dump: chips via drawable alpha (R8 renamed reflection, Chip.setBackground throws), search CardView itself painted day+night, header strip cleared, registry repaint after rebind no full rescan, legacy day/night icon patch default off (superseded by morphe fork resourceFile icon, day white night gradient). Code re-audited, trackers removed, no data collected. Not device-tested.",
- "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.82/patches-2.10.82.mpp",
+ "created_at": "2026-12-27T20:10:00",
+ "description": "BOS fork v2.10.83 - Maps glass rollback per Bos: only top search + bottom capsule transparent, chips/location/navigation/layers stock (Compose-drawn, View patch cannot reach, proven by dumps). Smooth, no chip/FAB repaint. Legacy icon patch default off. Code re-audited, trackers removed, no data collected. Not device-tested.",
+ "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.83/patches-2.10.83.mpp",
  "signature_download_url": "",
- "version": "2.10.82"
+ "version": "2.10.83"
 }

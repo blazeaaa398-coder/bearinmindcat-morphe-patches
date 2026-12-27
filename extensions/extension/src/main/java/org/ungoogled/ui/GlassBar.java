@@ -841,7 +841,12 @@ public final class GlassBar {
                 else if (loc[1] > rootH / 2) location = true;
                 else side = true;
             }
-            if (!search && !chip && !side && !location && !directions) continue;
+            // BOS 1.0.76 rollback per Bos: location/navigation/layers are
+            // Compose-drawn (GmmComposeView in every dump), View painting
+            // never reached them and chips stayed opaque on device.
+            // Keep only top search + bottom capsule glass, rest stock,
+            // smooth as before. No chip/FAB repaint, no stutter source.
+            if (!search) continue;
             View target = v;
             if (search) {
                 // The search pill ITSELF, whole and translucent. Stop at
