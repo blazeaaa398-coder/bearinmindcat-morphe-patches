@@ -1,5 +1,17 @@
 # BOS fork audit
 
+## v2.10.81 (2026-12-27) — PNG decoder 1-bit fix (Maps Day/night icon)
+Device patching Maps 26.44.06.1006895251 with BOS 1.0.73 failed:
+Day/night app icon PatchException "unsupported PNG: bit depth 1,
+interlace 0" at Png.decode (GlassBottomBarPatch). Shared decoder only
+accepted 8-bit. Fix: decode 1/2/4-bit greyscale and palette plus
+16-bit all types, samples unpacked MSB-first, scaled to 8-bit,
+filter distance at least 1 byte, tRNS honoured unscaled, palette
+index bounds-checked. Icon output still written as 8-bit RGBA.
+No other behaviour change vs v2.10.80.
+No new hosts, permissions, trackers or data collection.
+Not device-tested.
+
 ## v2.10.74 (2026-12-27) — Maps glass inner surface + night icon baked legacy
 Device verdict on BOS 1.0.69: nothing changed - Parks/Restaurants/
 Groceries, layers, location and directions still opaque; night icon

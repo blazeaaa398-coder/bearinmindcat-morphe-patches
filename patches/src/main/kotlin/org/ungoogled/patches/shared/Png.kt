@@ -12,9 +12,11 @@ import java.util.zip.Inflater
  *
  * Deliberately not java.awt / javax.imageio: Morphe Manager runs patches ON
  * THE PHONE, where neither exists, so anything that touches pixels has to work
- * with java.util.zip alone. Covers what Android's build tools emit: 8-bit
- * greyscale, RGB, palette, grey+alpha and RGBA, non-interlaced. Anything else
- * fails loudly rather than producing a wrong image.
+ * with java.util.zip alone. Covers what Android's build tools emit:
+ * greyscale, RGB, palette, grey+alpha and RGBA at 1/2/4/8/16-bit depth
+ * (sub-byte depths for greyscale/palette, e.g. Maps' 1-bit mask PNGs),
+ * non-interlaced. Anything else fails loudly rather than producing a
+ * wrong image.
  */
 class Png(val width: Int, val height: Int, val argb: IntArray) {
 
@@ -97,29 +99,66 @@ class Png(val width: Int, val height: Int, val argb: IntArray) {
                 }
                 pos = body + len + 4
             }
-            if (depth != 8 || interlace != 0) throw PatchException("unsupported PNG: bit depth $depth, interlace $interlace")
-            val bpp = when (type) { 0 -> 1; 2 -> 3; 3 -> 1; 4 -> 2; 6 -> 4; else -> throw PatchException("unsupported PNG colour type $type") }
-            val stride = width * bpp
+            if (interlace != 0) throw PatchException("unsupported PNG: bit depth $depth, interlace $interlace")
+            val channels = when (type) { 0 -> 1; 2 -> 3; 3 -> 1; 4 -> 2; 6 -> 4; else -> throw PatchException("unsupported PNG colour type $type") }
+            val depthOk = when (type) {
+                0 -> depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16
+                3 -> depth == 1 || depth == 2 || depth == 4 || depth == 8
+                else -> depth == 8 || depth == 16
+            }
+            if (!depthOk) throw PatchException("unsupported PNG: bit depth $depth, colour type $type")
+            // Filter distance is whole bytes per pixel, at least 1 for
+            // sub-byte depths; rows pack samples MSB-first.
+            val bitsPerPixel = channels * depth
+            val filterBpp = maxOf(1, (bitsPerPixel + 7) / 8)
+            val stride = (width * bitsPerPixel + 7) / 8
             val raw = inflate(idat.toByteArray(), height * (stride + 1))
             val argb = IntArray(width * height)
+            val maxSample = (1 shl depth) - 1
             var prev = ByteArray(stride)
             val cur = ByteArray(stride)
             for (y in 0 until height) {
                 val row = y * (stride + 1)
-                unfilter(raw[row].toInt() and 0xff, raw, row + 1, prev, bpp, cur)
+                unfilter(raw[row].toInt() and 0xff, raw, row + 1, prev, filterBpp, cur)
+                // Raw sample (0..maxSample) of channel c of pixel x.
+                fun sample(x: Int, c: Int): Int {
+                    val bitPos = (x * channels + c) * depth
+                    if (depth == 16) {
+                        val o = bitPos / 8
+                        return ((cur[o].toInt() and 0xff) shl 8) or (cur[o + 1].toInt() and 0xff)
+                    }
+                    if (depth == 8) return cur[bitPos / 8].toInt() and 0xff
+                    val byte = cur[bitPos / 8].toInt() and 0xff
+                    val shift = 8 - depth - (bitPos % 8)
+                    return (byte ushr shift) and maxSample
+                }
+                // Sample scaled to 0..255 (1-bit: 0 or 255).
+                fun scaled(x: Int, c: Int): Int =
+                    if (depth == 16) sample(x, c) ushr 8 else sample(x, c) * 255 / maxSample
+                // tRNS transparent sample(s), compared unscaled.
+                fun trnsSample(i: Int): Int? = trns?.let {
+                    if (it.size >= (i + 1) * 2) ((it[i * 2].toInt() and 0xff) shl 8) or (it[i * 2 + 1].toInt() and 0xff) else null
+                }
                 for (x in 0 until width) {
-                    val o = x * bpp
-                    fun b(i: Int) = cur[o + i].toInt() and 0xff
                     argb[y * width + x] = when (type) {
-                        0 -> (0xff shl 24) or (b(0) * 0x010101)
-                        2 -> (0xff shl 24) or (b(0) shl 16) or (b(1) shl 8) or b(2)
+                        0 -> {
+                            val a = if (sample(x, 0) == trnsSample(0)) 0 else 0xff
+                            (a shl 24) or (scaled(x, 0) * 0x010101)
+                        }
+                        2 -> {
+                            val a = if (sample(x, 0) == trnsSample(0) &&
+                                sample(x, 1) == trnsSample(1) &&
+                                sample(x, 2) == trnsSample(2)) 0 else 0xff
+                            (a shl 24) or (scaled(x, 0) shl 16) or (scaled(x, 1) shl 8) or scaled(x, 2)
+                        }
                         3 -> {
-                            val i = b(0)
+                            val i = sample(x, 0)
+                            if (i >= palette.size) throw PatchException("PNG palette index $i out of range")
                             val a = trns?.let { if (i < it.size) it[i].toInt() and 0xff else 0xff } ?: 0xff
                             (a shl 24) or (palette[i] and 0xffffff)
                         }
-                        4 -> (b(1) shl 24) or (b(0) * 0x010101)
-                        else -> (b(3) shl 24) or (b(0) shl 16) or (b(1) shl 8) or b(2)
+                        4 -> (scaled(x, 1) shl 24) or (scaled(x, 0) * 0x010101)
+                        else -> (scaled(x, 3) shl 24) or (scaled(x, 0) shl 16) or (scaled(x, 1) shl 8) or scaled(x, 2)
                     }
                 }
                 prev = cur.copyOf()
