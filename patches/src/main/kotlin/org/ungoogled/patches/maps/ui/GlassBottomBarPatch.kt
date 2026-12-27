@@ -198,9 +198,9 @@ private fun bosNightLegacy(pin: Png, canvas: Int): Png {
 }
 
 /**
- * BOS day/night launcher icon: original pin at original size, white by
- * day, Brave/Phone dark gradient by night filling the whole icon to
- * the mask edges and through the pin centre. Day resources untouched.
+ * BOS launcher icon full replacement: original pin at original size on
+ * the Brave/Phone dark gradient filling the whole icon to the mask
+ * edges and through the pin centre, no square, no black gaps.
  * Bear patcher 2.0 has no resourceFile (CI failure v2.10.75-77,
  * Brave fork is on patcher 2.3): night resources are decoded-tree
  * writes, foreground bos_maps_pin_night without inset, legacy icon
@@ -234,116 +234,120 @@ val mapsdayNightIconPatch = resourcePatch(
                 }
             }
         }
-        if (icons.isNotEmpty()) {
-            val densities = listOf(
-                "mdpi" to 108, "hdpi" to 162, "xhdpi" to 216,
-                "xxhdpi" to 324, "xxxhdpi" to 432,
-            )
-            val gradientXml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-                "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
-                "android:shape=\"rectangle\">\n" +
-                "    <gradient android:type=\"linear\" android:angle=\"270\" " +
-                "android:startColor=\"#ff383838\" android:centerColor=\"#ff262626\" " +
-                "android:centerY=\"0.5\" android:endColor=\"#ff141414\" />\n</shape>\n"
-            java.io.File(res, "drawable-night/bos_icon_background_night.xml").apply {
-                parentFile.mkdirs()
-                writeText(gradientXml)
+        // Full icon replacement, existing paths only. Bear patcher 2.0
+        // does not compile NEW resource files added to the decoded tree
+        // (night variants through 1.0.64-1.0.71 never reached the APK,
+        // hence the unchanged square-in-black-frame on device), and it
+        // has no resourceFile. So demolish the stock icon in place:
+        // overwrite the existing adaptive background with the Brave
+        // gradient, the existing foreground PNGs with the original pin
+        // (white faded out, gradient shows through its centre), and the
+        // existing legacy PNGs with baked gradient+pin to every edge.
+        // If stock ships night-qualified icon dirs, only those are
+        // overwritten and day stays stock; otherwise the one icon
+        // becomes the dark Brave-gradient icon day and night, which is
+        // the full replacement Bos ordered over the square.
+        val gradientXml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+            "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
+            "android:shape=\"rectangle\">\n" +
+            "    <gradient android:type=\"linear\" android:angle=\"270\" " +
+            "android:startColor=\"#ff383838\" android:centerColor=\"#ff262626\" " +
+            "android:centerY=\"0.5\" android:endColor=\"#ff141414\" />\n</shape>\n"
+        for ((type, name) in icons) {
+            val allDirs = res.listFiles().orEmpty().filter { it.isDirectory }
+            val adaptiveDirs = allDirs.filter {
+                (it.name == type || it.name.startsWith("$type-")) &&
+                    java.io.File(it, "$name.xml").let { f ->
+                        f.isFile && f.readText().contains("<adaptive-icon")
+                    }
             }
-            var done = 0
-            for ((type, name) in icons) {
-                val dirs = res.listFiles().orEmpty()
-                    .filter { it.isDirectory && (it.name == type || it.name.startsWith("$type-")) }
-                    .filter { !it.name.contains("-night") }
-                val sources = dirs.map { it to java.io.File(it, "$name.xml") }
-                    .filter { it.second.isFile && it.second.readText().contains("<adaptive-icon") }
-                if (sources.isEmpty()) continue
-                val text = sources.first().second.readText()
-                val foreground = Regex(
-                    "<foreground\\b[^>]*(?:/>|>.*?</foreground>)",
-                    RegexOption.DOT_MATCHES_ALL,
-                ).find(text)?.value ?: continue
-                // Night copies of the stock pin foreground, same name and
-                // densities, white faded out; the night adaptive icon
-                // keeps referencing it and resolves to these at night.
-                try {
-                    val fgRef = Regex(
-                        "android:drawable=\"@(mipmap|drawable)/([^\"]+)\"",
-                    ).find(foreground)
-                    if (fgRef != null) {
-                        val fgType = fgRef.groupValues[1]
-                        val fgName = fgRef.groupValues[2]
-                        var best: Png? = null
-                        for (dir in res.listFiles().orEmpty()
-                            .filter { it.isDirectory && !it.name.contains("-night") }) {
-                            val pngFile = java.io.File(dir, "$fgName.png")
-                            if (pngFile.isFile) {
-                                val png = Png.decode(pngFile.readBytes())
-                                if (best == null || png.width > best.width) best = png
-                            }
-                        }
-                        if (best != null) {
-                            for ((density, size) in densities) {
-                                val pin = bosNightForeground(best, size)
-                                java.io.File(res, "drawable-night-$density/bos_maps_pin_night.png",
-                                ).apply {
-                                    parentFile.mkdirs()
-                                    writeBytes(pin.encodeRgba())
-                                }
-                                java.io.File(res, "$fgType-night-$density/$fgName.png",
-                                ).apply {
-                                    parentFile.mkdirs()
-                                    writeBytes(pin.encodeRgba())
-                                }
-                                // Night legacy icon, baked gradient+pin
-                                // to every edge (YouTube-proven).
-                                java.io.File(res, "$type-night-$density/$name.png",
-                                ).apply {
-                                    parentFile.mkdirs()
-                                    writeBytes(bosNightLegacy(pin, size).encodeRgba())
-                                }
-                            }
-                        }
-                    }
-                } catch (ignored: Exception) {
-                    // Cosmetic: gradient background still applies.
-                }
-                val nightIcon = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-                    "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n" +
-                    "    <background android:drawable=\"@drawable/bos_icon_background_night\" />\n" +
-                    "    <foreground android:drawable=\"@drawable/bos_maps_pin_night\" />\n" +
-                    "</adaptive-icon>\n"
-                val nightDirs = linkedSetOf("$type-night-anydpi")
-                for ((dir, _) in sources) {
-                    // Night qualifier before density/version:
-                    // mipmap-anydpi-v26 -> mipmap-night-anydpi-v26.
-                    val parts = dir.name.split("-").toMutableList()
-                    parts.add(1, "night")
-                    nightDirs.add(parts.joinToString("-"))
-                }
-                for (nightDir in nightDirs) {
-                    java.io.File(res, "$nightDir/$name.xml").apply {
-                        parentFile.mkdirs()
-                        writeText(nightIcon)
+            if (adaptiveDirs.isEmpty()) continue
+            val nightDirs = adaptiveDirs.filter { it.name.contains("-night") }
+            val targetDirs = if (nightDirs.isNotEmpty()) nightDirs else adaptiveDirs
+            val nightOnly = nightDirs.isNotEmpty()
+            fun qualifierOk(dirName: String) =
+                !nightOnly || dirName.contains("-night")
+            val text = java.io.File(targetDirs.first(), "$name.xml").readText()
+            val fgRef = Regex(
+                "<foreground\\b[^>]*android:drawable=\"@(mipmap|drawable)/([^\"]+)\"",
+            ).find(text)
+            val bgRef = Regex(
+                "<background\\b[^>]*android:drawable=\"@(mipmap|drawable|color)/([^\"]+)\"",
+            ).find(text)
+            // Best stock pin foreground, original HQ artwork.
+            var best: Png? = null
+            if (fgRef != null) {
+                for (dir in allDirs.filter { qualifierOk(it.name) }) {
+                    val f = java.io.File(dir, "${fgRef.groupValues[2]}.png")
+                    if (f.isFile) {
+                        val png = Png.decode(f.readBytes())
+                        if (best == null || png.width > best.width) best = png
                     }
                 }
-                // Night-override the stock background resource itself
-                // (YouTube-proven): launchers that resolve the stock
-                // adaptive icon at night then still get the gradient
-                // background instead of white/black gaps.
-                val bgRef = Regex(
-                    "<background\\b[^>]*android:drawable=\"@(mipmap|drawable)/([^\"]+)\"",
-                ).find(text)
-                if (bgRef != null) {
-                    java.io.File(res, "${bgRef.groupValues[1]}-night/${bgRef.groupValues[2]}.xml",
-                    ).apply {
-                        parentFile.mkdirs()
-                        writeText(gradientXml)
-                    }
-                }
-                done++
             }
-            if (done == 0) {
-                java.io.File(res, "drawable-night/bos_icon_background_night.xml").delete()
+            val pinBest = best ?: continue
+            // Background: overwrite existing background resource files.
+            if (bgRef != null && bgRef.groupValues[1] != "color") {
+                for (dir in allDirs.filter {
+                    qualifierOk(it.name) &&
+                        (it.name == bgRef.groupValues[1] ||
+                            it.name.startsWith("${bgRef.groupValues[1]}-"))
+                }) {
+                    val xml = java.io.File(dir, "${bgRef.groupValues[2]}.xml")
+                    if (xml.isFile) xml.writeText(gradientXml)
+                    val pngF = java.io.File(dir, "${bgRef.groupValues[2]}.png")
+                    if (pngF.isFile) {
+                        val old = Png.decode(pngF.readBytes())
+                        val grad = Png(old.width, old.height, IntArray(old.width * old.height) {
+                            bosGradientColor((it / old.width).toDouble() / old.height)
+                        })
+                        pngF.writeBytes(grad.encodeRgba())
+                    }
+                }
+            }
+            // Foreground: overwrite existing pin PNGs in place, same
+            // canvas size each, white faded to transparent.
+            if (fgRef != null) {
+                for (dir in allDirs.filter { qualifierOk(it.name) }) {
+                    val f = java.io.File(dir, "${fgRef.groupValues[2]}.png")
+                    if (f.isFile) {
+                        val old = Png.decode(f.readBytes())
+                        f.writeBytes(
+                            bosNightForeground(pinBest, old.width).encodeRgba(),
+                        )
+                    }
+                    // Monochrome layer if present beside foreground:
+                    // leave silhouette, launcher tints it.
+                }
+            }
+            // Legacy icon PNGs: overwrite existing, baked gradient+pin
+            // filling the whole canvas, no black gaps, pin scaled from
+            // the original foreground canvas proportion.
+            for (dir in allDirs.filter {
+                qualifierOk(it.name) &&
+                    (it.name == type || it.name.startsWith("$type-"))
+            }) {
+                val f = java.io.File(dir, "$name.png")
+                if (f.isFile) {
+                    val old = Png.decode(f.readBytes())
+                    val pin = bosNightForeground(pinBest, old.width)
+                    f.writeBytes(bosNightLegacy(pin, old.width).encodeRgba())
+                }
+            }
+            // Adaptive XML itself: drop monochrome (themed-icon tint
+            // would recolour the pin), keep stock bg/fg references
+            // whose files were overwritten above. If background was a
+            // colour, point it at the foreground drawable's sibling
+            // background name only when that file exists; otherwise
+            // keep the colour reference (gradient legacy still applies).
+            for (dir in targetDirs) {
+                val f = java.io.File(dir, "$name.xml")
+                var xml = f.readText()
+                xml = xml.replace(
+                    Regex("<monochrome\\b[^>]*(?:/>|>.*?</monochrome>)",
+                        RegexOption.DOT_MATCHES_ALL), "",
+                )
+                f.writeText(xml)
             }
         }
     }

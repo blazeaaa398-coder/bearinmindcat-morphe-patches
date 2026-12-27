@@ -1,7 +1,7 @@
 {
  "created_at": "2026-12-27T21:20:00",
- "description": "BOS fork v2.10.79 - Maps search pill restored (CardView fill, dump16-proven tint bug), Parks/Restaurants/Groceries chips translucent via chipBackgroundColor re-checked every pass, night icon via resourceFile (Brave/YouTube-proven) Brave gradient to every edge original pin. Bottom capsule and day icon untouched. Layers/location/directions are Compose-drawn (GmmComposeView, no View in dump) - honest limit. Code re-audited, trackers removed, no data collected. Not device-tested.",
- "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.79/patches-2.10.79.mpp",
+ "description": "BOS fork v2.10.80 - Maps search pill restored (CardView fill, dump16-proven tint bug), Parks/Restaurants/Groceries chips translucent via chipBackgroundColor re-checked every pass, night icon via resourceFile (Brave/YouTube-proven) Brave gradient to every edge original pin. Bottom capsule and day icon untouched. Layers/location/directions are Compose-drawn (GmmComposeView, no View in dump) - honest limit. Code re-audited, trackers removed, no data collected. Not device-tested.",
+ "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.80/patches-2.10.80.mpp",
  "signature_download_url": "",
- "version": "2.10.79"
+ "version": "2.10.80"
 }

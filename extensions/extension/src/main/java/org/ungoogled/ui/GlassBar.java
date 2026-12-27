@@ -101,6 +101,8 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> LAST_DUMP_AT = new WeakHashMap<>();
     private static final WeakHashMap<View, android.graphics.drawable.Drawable> OUR_BG =
             new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> CHIP_LISTENING =
+            new WeakHashMap<>();
     private static boolean installed;
     private static boolean applying;
     private static final List<Rect> ITEMS = new ArrayList<>();
@@ -158,7 +160,9 @@ public final class GlassBar {
         // pass (120fps scroll throttle). Hidden but styled = intact.
         if (bar == null || bar.getParent() == null || !bar.isAttachedToWindow()) return false;
         if (bar.getBackground() != OUR_BG.get(bar)) return false;
-        if (bar.getTranslationX() != 0f || bar.getTranslationY() != 0f) return false;
+        // Translation ignored: Maps translates the bar on sheet drag /
+        // hide-show; treating that as broken re-scanned the whole
+        // hierarchy every layout pass and stuttered the sheet (1.0.71).
         if (!Boolean.valueOf(night).equals(STYLED_NIGHT.get(bar))) return false;
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
         if (lp == null || lp.height != dp(activity, 62)) return false;
@@ -191,26 +195,22 @@ public final class GlassBar {
             boolean dumpDue = dumpPatched() && (LAST_DUMP_AT.get(activity) == null
                     || now - LAST_DUMP_AT.get(activity) >= 2000);
             if (!allInboxesPending(activity) && !dumpDue) {
-                if (now - lastControlsAt >= 800) {
-                    lastControlsAt = now;
-                    try {
-                        List<View> views = new ArrayList<>();
-                        collect(activity.getWindow().getDecorView(), views, 0);
-                        styleGlassControls(activity, views);
-                    } catch (Throwable ignored) {
-                    }
-                }
+                // No periodic controls rescan: collecting the whole
+                // hierarchy every 800ms stuttered sheet drag and map
+                // swipe on device (1.0.71). Controls are styled on the
+                // scheduled resume passes and each chip repaints only
+                // itself from its own layout listener after a rebind.
                 return;
             }
             Long last = LAST_APPLY.get(activity);
             if (!dumpDue && last != null && now - last < 300) return;
-        } else if (styledBar == null && !nightChanged) {
+        } else if (!nightChanged) {
             // No bar styled yet: throttle full hierarchy scans only.
             // A styled-but-broken bar (Gmail recreates hub_tabs_nav per
             // tab, Maps resets bottom_nav params) re-styles immediately
             // on this layout pass, never inside a throttle window.
             Long last = LAST_APPLY.get(activity);
-            if (last != null && now - last < 400) return;
+            if (last != null && now - last < 400) return; // throttle full scans
         }
         LAST_APPLY.put(activity, now);
         applying = true;
@@ -613,13 +613,52 @@ public final class GlassBar {
                 Object cur = t.getClass().getMethod("getChipBackgroundColor").invoke(t);
                 int curColor = cur == null ? 0
                         : ((android.content.res.ColorStateList) cur).getDefaultColor();
-                if (curColor == color
+                int wantChip = isNight(activity)
+                        ? Color.argb(188, 52, 54, 66)
+                        : Color.argb(196, 230, 236, 244);
+                if (curColor == wantChip
                         && Boolean.valueOf(isNight(activity)).equals(CTRL_NIGHT.get(t))) {
                     return true;
                 }
+                // Material ChipDrawable composites chipBackgroundColor
+                // OVER chipSurfaceColor when shape theming is on
+                // (compositeSurfaceBackgroundColor in material-components
+                // ChipDrawable): setting only the background left the
+                // opaque surface underneath, so chips stayed solid on
+                // device through 1.0.64-1.0.71 while search (CardView
+                // single fill) went translucent. Set BOTH to the same
+                // translucent colour, a little clearer than search so
+                // translucency actually reads over the dark map.
+                int chipColor = isNight(activity)
+                        ? Color.argb(188, 52, 54, 66)
+                        : Color.argb(196, 230, 236, 244);
+                try {
+                    t.getClass().getMethod("setChipSurfaceColor",
+                            android.content.res.ColorStateList.class)
+                            .invoke(t, android.content.res.ColorStateList.valueOf(chipColor));
+                } catch (Throwable ignored) { }
                 t.getClass().getMethod("setChipBackgroundColor",
                         android.content.res.ColorStateList.class)
-                        .invoke(t, android.content.res.ColorStateList.valueOf(color));
+                        .invoke(t, android.content.res.ColorStateList.valueOf(chipColor));
+                // Rebind repaint without periodic hierarchy scans: the
+                // chip's own layout listener repaints only itself.
+                if (!CHIP_LISTENING.containsKey(t)) {
+                    CHIP_LISTENING.put(t, Boolean.TRUE);
+                    final Activity act = activity;
+                    t.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, orr, ob) -> {
+                        try {
+                            int want = isNight(act)
+                                    ? Color.argb(188, 52, 54, 66)
+                                    : Color.argb(196, 230, 236, 244);
+                            Object curBg = v.getClass()
+                                    .getMethod("getChipBackgroundColor").invoke(v);
+                            int curC = curBg == null ? 0
+                                    : ((android.content.res.ColorStateList) curBg)
+                                            .getDefaultColor();
+                            if (curC != want) paintFillSurface(act, v, false, false);
+                        } catch (Throwable ignored) { }
+                    });
+                }
                 try { t.getClass().getMethod("setChipStrokeWidth", float.class)
                         .invoke(t, 0f); } catch (Throwable ignored) { }
                 try { t.getClass().getMethod("setChipElevation", float.class)
