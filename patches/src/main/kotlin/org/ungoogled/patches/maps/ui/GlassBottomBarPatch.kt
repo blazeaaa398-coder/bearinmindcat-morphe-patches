@@ -284,22 +284,19 @@ val mapsdayNightIconPatch = resourcePatch(
                         if (best != null) {
                             for ((density, size) in densities) {
                                 val pin = bosNightForeground(best, size)
-                                resourceFile(
-                                    "res/drawable-night-$density/bos_maps_pin_night.png",
+                                java.io.File(res, "drawable-night-$density/bos_maps_pin_night.png",
                                 ).apply {
                                     parentFile.mkdirs()
                                     writeBytes(pin.encodeRgba())
                                 }
-                                resourceFile(
-                                    "res/$fgType-night-$density/$fgName.png",
+                                java.io.File(res, "$fgType-night-$density/$fgName.png",
                                 ).apply {
                                     parentFile.mkdirs()
                                     writeBytes(pin.encodeRgba())
                                 }
                                 // Night legacy icon, baked gradient+pin
                                 // to every edge (YouTube-proven).
-                                resourceFile(
-                                    "res/$type-night-$density/$name.png",
+                                java.io.File(res, "$type-night-$density/$name.png",
                                 ).apply {
                                     parentFile.mkdirs()
                                     writeBytes(bosNightLegacy(pin, size).encodeRgba())
@@ -337,8 +334,7 @@ val mapsdayNightIconPatch = resourcePatch(
                     "<background\\b[^>]*android:drawable=\"@(mipmap|drawable)/([^\"]+)\"",
                 ).find(text)
                 if (bgRef != null) {
-                    resourceFile(
-                        "res/${bgRef.groupValues[1]}-night/${bgRef.groupValues[2]}.xml",
+                    java.io.File(res, "${bgRef.groupValues[1]}-night/${bgRef.groupValues[2]}.xml",
                     ).apply {
                         parentFile.mkdirs()
                         writeText(gradientXml)
