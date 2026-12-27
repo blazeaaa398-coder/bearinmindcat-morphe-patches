@@ -494,16 +494,16 @@ public final class GlassBar {
         // 195/185 day) and clearly more translucent than search.
         if (directions) {
             colors = night
-                    ? new int[]{Color.argb(198, 38, 150, 165), Color.argb(188, 24, 128, 145)}
-                    : new int[]{Color.argb(192, 0, 112, 118), Color.argb(182, 0, 96, 104)};
+                    ? new int[]{Color.argb(224, 38, 150, 165), Color.argb(214, 24, 128, 145)}
+                    : new int[]{Color.argb(218, 0, 112, 118), Color.argb(208, 0, 96, 104)};
         } else if (search) {
             colors = night
                     ? new int[]{Color.argb(224, 58, 60, 72), Color.argb(214, 46, 48, 60)}
                     : new int[]{Color.argb(218, 238, 242, 248), Color.argb(208, 222, 230, 240)};
         } else {
             colors = night
-                    ? new int[]{Color.argb(200, 58, 60, 72), Color.argb(190, 46, 48, 60)}
-                    : new int[]{Color.argb(194, 238, 242, 248), Color.argb(184, 222, 230, 240)};
+                    ? new int[]{Color.argb(224, 58, 60, 72), Color.argb(214, 46, 48, 60)}
+                    : new int[]{Color.argb(218, 238, 242, 248), Color.argb(208, 222, 230, 240)};
         }
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, colors);
@@ -595,12 +595,13 @@ public final class GlassBar {
      *  fill colour itself, and re-checking it every pass, survives. */
     private static int controlColor(Activity activity, boolean directions, boolean search) {
         boolean night = isNight(activity);
-        if (directions) return night ? Color.argb(193, 31, 139, 155)
-                : Color.argb(187, 0, 104, 112);
-        if (search) return night ? Color.argb(219, 52, 54, 66)
+        // Bos 2026-12-27: FAB/chips exactly like search and the
+        // navigation capsule - same surface family, same density as
+        // search, a little denser than the bottom capsule, no outline.
+        if (directions) return night ? Color.argb(219, 31, 139, 155)
+                : Color.argb(213, 0, 104, 112);
+        return night ? Color.argb(219, 52, 54, 66)
                 : Color.argb(213, 230, 236, 244);
-        return night ? Color.argb(195, 52, 54, 66)
-                : Color.argb(189, 230, 236, 244);
     }
 
     private static boolean paintFillSurface(Activity activity, View t,
