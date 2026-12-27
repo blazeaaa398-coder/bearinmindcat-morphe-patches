@@ -133,3 +133,17 @@ Background only - text, icons, layout and clicks untouched; no view
 alpha. Compose surfaces without a real View do not match (graceful
 no-op), so device test decides how much of it lands. Idempotent via
 OUR_BG. No network/permissions/trackers. Not device-tested.
+
+## v2.10.69 (2026-12-27) — Maps icon full-bleed HQ + glass controls alpha-only
+Device verdict on 1.0.64: night icon gradient was an inner square with
+a black frame and a blurry pin; search became a dark drawn bar with an
+oval inside, chips sat on a dark tray, side/directions buttons stayed
+opaque. Icon: full-bleed per-density PNG gradient background and
+foreground (108-432), largest stock pin supersampled 2x, near-white
+soft-blended into the gradient by canvas height, pin at original
+inset scale, no foreground inset, day untouched. Glass controls:
+original shape/colours preserved, only own-background alpha lowered
+(212, directions 205; capsule ~195), outermost nested surface only,
+chip climb limited to chip-sized parents, mylocation button included,
+no-background surfaces stay stock, same day/night. No new hosts,
+permissions, trackers or data collection. Not device-tested.

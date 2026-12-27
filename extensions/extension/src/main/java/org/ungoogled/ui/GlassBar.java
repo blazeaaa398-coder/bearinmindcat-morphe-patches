@@ -189,7 +189,18 @@ public final class GlassBar {
             // just because the capsule is already styled.
             boolean dumpDue = dumpPatched() && (LAST_DUMP_AT.get(activity) == null
                     || now - LAST_DUMP_AT.get(activity) >= 2000);
-            if (!allInboxesPending(activity) && !dumpDue) return;
+            if (!allInboxesPending(activity) && !dumpDue) {
+                if (now - lastControlsAt >= 800) {
+                    lastControlsAt = now;
+                    try {
+                        List<View> views = new ArrayList<>();
+                        collect(activity.getWindow().getDecorView(), views, 0);
+                        styleGlassControls(activity, views);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                return;
+            }
             Long last = LAST_APPLY.get(activity);
             if (!dumpDue && last != null && now - last < 300) return;
         } else if (styledBar == null && !nightChanged) {
@@ -420,23 +431,34 @@ public final class GlassBar {
 
 
     /**
-     * BOS glass controls: search bar, suggestion chips, layers/compass
-     * buttons and the directions FAB get a translucent background a
-     * little denser than the bottom capsule (alpha ~228 vs capsule
-     * ~205) so text stays readable over the map. Background only:
-     * text, icons, layout and clicks are Maps' own and untouched.
-     * Strict bounds guards; anything unexpected is a graceful no-op.
+     * BOS glass controls (fixed 2026-12-27 after device screenshots):
+     * search bar, suggestion chips, layers/compass/location buttons and
+     * the directions FAB keep their ORIGINAL shape and colours; only the
+     * alpha of their own background drawable is lowered (212, directions
+     * 205 - a little denser than the bottom capsule ~195, more
+     * transparent than the previous 230). No drawn replacement, no dark
+     * substrate, no oval: the 1.0.64 version replaced container
+     * backgrounds with a dark gradient (system night + Maps light theme)
+     * and styled nested containers, which produced the dark bar with an
+     * oval inside and chips on a dark tray. Now: nested matches keep the
+     * outermost surface only, chips climb only to a chip-sized parent
+     * (never the full-width row), a surface without its own background
+     * stays stock, and alpha-only works the same in day and night.
      * Compose surfaces without a real View simply do not match.
      */
+    private static final WeakHashMap<View, android.graphics.drawable.Drawable> ALPHA_BG =
+            new WeakHashMap<>();
+    private static long lastControlsAt;
+
     private static void styleGlassControls(Activity activity, List<View> all) {
         int rootW = activity.getWindow().getDecorView().getWidth();
         int rootH = activity.getWindow().getDecorView().getHeight();
-        boolean night = isNight(activity);
         String[] chipWords = {"restaurants", "coffee", "groceries", "gas", "hotels",
-                "ресторани", "кава", "продукти", "рестораны", "кофе", "продукты"};
+                "parks", "ресторани", "кава", "продукти", "рестораны", "кофе", "продукты"};
+        List<View> targets = new ArrayList<>();
+        List<Integer> alphas = new ArrayList<>();
         for (View v : all) {
             if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0) continue;
-            if (OUR_BG.containsKey(v) && v.getBackground() == OUR_BG.get(v)) continue;
             String id = idName(v).toLowerCase(Locale.ROOT);
             String desc = v.getContentDescription() == null ? ""
                     : v.getContentDescription().toString().toLowerCase(Locale.ROOT);
@@ -453,40 +475,66 @@ public final class GlassBar {
             chip = chip && loc[1] < rootH / 3 && h >= dp(activity, 28)
                     && h <= dp(activity, 56) && w <= rootW / 2;
             boolean side = (id.contains("layers") || id.contains("compass")
-                    || desc.contains("layers") || desc.contains("compass"))
+                    || id.contains("mylocation") || id.contains("location_fab")
+                    || desc.contains("layers") || desc.contains("compass")
+                    || desc.contains("re-center") || desc.contains("my location"))
                     && loc[0] > rootW * 0.7f && w >= dp(activity, 36)
-                    && w <= dp(activity, 72) && h >= dp(activity, 36) && h <= dp(activity, 72);
+                    && w <= dp(activity, 80) && h >= dp(activity, 36) && h <= dp(activity, 80);
             boolean directions = (id.contains("directions") || id.contains("route_fab")
                     || desc.contains("directions"))
                     && loc[1] > rootH / 2 && w >= dp(activity, 44) && w <= dp(activity, 88)
                     && h >= dp(activity, 44) && h <= dp(activity, 88);
             if (!search && !chip && !side && !directions) continue;
-            // Style the clickable container if this is just its label.
             View target = v;
-            if (!v.isClickable() && v.getParent() instanceof View) {
+            if (chip && !v.isClickable() && v.getParent() instanceof View) {
+                // Climb only to a chip-sized parent, never the row tray.
                 View parent = (View) v.getParent();
-                if (parent.getHeight() <= dp(activity, 80)
-                        && parent.getWidth() <= rootW
+                if (parent.getHeight() >= dp(activity, 32)
+                        && parent.getHeight() <= dp(activity, 56)
+                        && parent.getWidth() <= w + dp(activity, 96)
+                        && parent.getBackground() != null) target = parent;
+            } else if ((side || directions) && target.getBackground() == null
+                    && v.getParent() instanceof View) {
+                View parent = (View) v.getParent();
+                if (parent.getWidth() <= dp(activity, 88)
+                        && parent.getHeight() <= dp(activity, 88)
                         && parent.getBackground() != null) target = parent;
             }
-            if (OUR_BG.containsKey(target)
-                    && target.getBackground() == OUR_BG.get(target)) continue;
-            GradientDrawable bg = new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    directions ? new int[]{Color.argb(230, 24, 128, 92),
-                            Color.argb(224, 16, 108, 78)}
-                    : night ? new int[]{Color.argb(230, 58, 60, 72),
-                            Color.argb(222, 46, 48, 60)}
-                    : new int[]{Color.argb(230, 238, 242, 248),
-                            Color.argb(222, 222, 230, 240)});
-            bg.setShape(GradientDrawable.RECTANGLE);
-            float r = target.getHeight() / 2f;
-            bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
-            bg.setStroke(Math.max(1, dp(activity, 1)),
-                    night ? Color.argb(80, 255, 255, 255)
-                            : Color.argb(130, 80, 95, 120));
-            target.setBackground(bg);
-            OUR_BG.put(target, bg);
+            // Original surface only: no background of its own = stock.
+            if (target.getBackground() == null) continue;
+            if (!targets.contains(target)) {
+                targets.add(target);
+                alphas.add(directions ? 205 : 212);
+            }
+        }
+        // Nested matches (search container + inner field): outermost only,
+        // so alpha is never stacked and no inner oval is drawn.
+        for (int i = 0; i < targets.size(); i++) {
+            View t = targets.get(i);
+            boolean nested = false;
+            for (View other : targets) {
+                if (other == t) continue;
+                View p = t.getParent() instanceof View ? (View) t.getParent() : null;
+                while (p != null) {
+                    if (p == other) { nested = true; break; }
+                    p = p.getParent() instanceof View ? (View) p.getParent() : null;
+                }
+                if (nested) break;
+            }
+            if (nested) continue;
+            android.graphics.drawable.Drawable bg = t.getBackground();
+            if (ALPHA_BG.get(t) == bg) {
+                if (bg.getAlpha() != alphas.get(i)) bg.setAlpha(alphas.get(i));
+                continue;
+            }
+            try {
+                android.graphics.drawable.Drawable copy = bg.mutate();
+                copy.setAlpha(alphas.get(i));
+                t.setBackground(copy);
+                ALPHA_BG.put(t, copy);
+            } catch (Throwable ignored) {
+                // Alpha not cleanly applicable: leave the surface stock.
+            }
         }
     }
 
