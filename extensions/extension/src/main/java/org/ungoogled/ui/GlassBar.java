@@ -87,6 +87,8 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> SETTLE_TOKEN = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> TRACKING = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> LAST_NIGHT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> CONTROLS_NIGHT = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> CTRL_TARGETS = new WeakHashMap<>();
     /** Fixed capsule geometry per activity: measured once at rest, never
      *  follows live semantics bounds during scroll (they lag/stale). */
     private static final WeakHashMap<Activity, int[]> FIXED = new WeakHashMap<>();
@@ -194,12 +196,23 @@ public final class GlassBar {
             // just because the capsule is already styled.
             boolean dumpDue = dumpPatched() && (LAST_DUMP_AT.get(activity) == null
                     || now - LAST_DUMP_AT.get(activity) >= 2000);
-            if (!allInboxesPending(activity) && !dumpDue) {
-                // No periodic controls rescan: collecting the whole
-                // hierarchy every 800ms stuttered sheet drag and map
-                // swipe on device (1.0.71). Controls are styled on the
-                // scheduled resume passes and each chip repaints only
-                // itself from its own layout listener after a rebind.
+            boolean controlsDue = !Boolean.valueOf(night).equals(CONTROLS_NIGHT.get(activity));
+            if (!allInboxesPending(activity) && !dumpDue && !controlsDue) {
+                // No periodic full rescan (stutter). Verify only the
+                // registered control views: repaint any whose alpha /
+                // background / night mismatches after a Maps rebind.
+                for (View t : new ArrayList<>(CTRL_TARGETS.keySet())) {
+                    if (t == null || !t.isAttachedToWindow()) continue;
+                    boolean isSearch = Boolean.TRUE.equals(CTRL_TARGETS.get(t));
+                    boolean chipView = t.getClass().getName().contains("Chip");
+                    int wantAlpha = chipView ? (night ? 155 : 150) : -1;
+                    boolean bad = !Boolean.valueOf(night).equals(CTRL_NIGHT.get(t))
+                            || (chipView && (t.getBackground() == null
+                                || t.getBackground().getAlpha() != wantAlpha))
+                            || (!chipView && ALPHA_BG.get(t) != null
+                                && t.getBackground() != ALPHA_BG.get(t));
+                    if (bad) applyControlBg(activity, t, false, isSearch);
+                }
                 return;
             }
             Long last = LAST_APPLY.get(activity);
@@ -600,8 +613,8 @@ public final class GlassBar {
         // search, a little denser than the bottom capsule, no outline.
         if (directions) return night ? Color.argb(219, 31, 139, 155)
                 : Color.argb(213, 0, 104, 112);
-        return night ? Color.argb(219, 52, 54, 66)
-                : Color.argb(213, 230, 236, 244);
+        return night ? Color.argb(205, 52, 54, 66)
+                : Color.argb(165, 225, 233, 242);
     }
 
     private static boolean paintFillSurface(Activity activity, View t,
@@ -610,63 +623,23 @@ public final class GlassBar {
         int color = controlColor(activity, directions, search);
         try {
             if (cls.contains("Chip")) {
-                Object cur = t.getClass().getMethod("getChipBackgroundColor").invoke(t);
-                int curColor = cur == null ? 0
-                        : ((android.content.res.ColorStateList) cur).getDefaultColor();
-                int wantChip = isNight(activity)
-                        ? Color.argb(188, 52, 54, 66)
-                        : Color.argb(196, 230, 236, 244);
-                if (curColor == wantChip
+                // R8 renames library methods in Maps: named reflection
+                // (get/setChipBackgroundColor) throws, and Chip.setBackground
+                // throws UnsupportedOperationException. Platform drawable
+                // alpha cannot be renamed: RippleDrawable propagates to
+                // the ChipDrawable fill, text/icon stay opaque.
+                android.graphics.drawable.Drawable bg = t.getBackground();
+                if (bg == null) return false;
+                int wantAlpha = isNight(activity) ? 155 : 150;
+                if (bg.getAlpha() == wantAlpha
                         && Boolean.valueOf(isNight(activity)).equals(CTRL_NIGHT.get(t))) {
                     return true;
                 }
-                // Material ChipDrawable composites chipBackgroundColor
-                // OVER chipSurfaceColor when shape theming is on
-                // (compositeSurfaceBackgroundColor in material-components
-                // ChipDrawable): setting only the background left the
-                // opaque surface underneath, so chips stayed solid on
-                // device through 1.0.64-1.0.71 while search (CardView
-                // single fill) went translucent. Set BOTH to the same
-                // translucent colour, a little clearer than search so
-                // translucency actually reads over the dark map.
-                int chipColor = isNight(activity)
-                        ? Color.argb(188, 52, 54, 66)
-                        : Color.argb(196, 230, 236, 244);
-                try {
-                    t.getClass().getMethod("setChipSurfaceColor",
-                            android.content.res.ColorStateList.class)
-                            .invoke(t, android.content.res.ColorStateList.valueOf(chipColor));
-                } catch (Throwable ignored) { }
-                t.getClass().getMethod("setChipBackgroundColor",
-                        android.content.res.ColorStateList.class)
-                        .invoke(t, android.content.res.ColorStateList.valueOf(chipColor));
-                // Rebind repaint without periodic hierarchy scans: the
-                // chip's own layout listener repaints only itself.
-                if (!CHIP_LISTENING.containsKey(t)) {
-                    CHIP_LISTENING.put(t, Boolean.TRUE);
-                    final Activity act = activity;
-                    t.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, orr, ob) -> {
-                        try {
-                            int want = isNight(act)
-                                    ? Color.argb(188, 52, 54, 66)
-                                    : Color.argb(196, 230, 236, 244);
-                            Object curBg = v.getClass()
-                                    .getMethod("getChipBackgroundColor").invoke(v);
-                            int curC = curBg == null ? 0
-                                    : ((android.content.res.ColorStateList) curBg)
-                                            .getDefaultColor();
-                            if (curC != want) paintFillSurface(act, v, false, false);
-                        } catch (Throwable ignored) { }
-                    });
-                }
-                try { t.getClass().getMethod("setChipStrokeWidth", float.class)
-                        .invoke(t, 0f); } catch (Throwable ignored) { }
-                try { t.getClass().getMethod("setChipElevation", float.class)
-                        .invoke(t, 0f); } catch (Throwable ignored) { }
-                try { t.setBackgroundTintList(null); } catch (Throwable ignored) { }
+                bg.mutate().setAlpha(wantAlpha);
                 try { t.setElevation(0f); } catch (Throwable ignored) { }
-                ALPHA_BG.put(t, t.getBackground());
+                ALPHA_BG.put(t, bg);
                 CTRL_NIGHT.put(t, isNight(activity));
+                CTRL_TARGETS.put(t, Boolean.FALSE);
                 return true;
             }
             if (cls.contains("CardView")) {
@@ -748,7 +721,7 @@ public final class GlassBar {
                 if (area > surfaceArea) { surfaceArea = area; surface = child; }
             }
             long targetArea = (long) t.getWidth() * t.getHeight();
-            boolean paintInner = surface != null && surfaceArea < targetArea * 0.92f;
+            boolean paintInner = !search && surface != null && surfaceArea < targetArea * 0.92f;
             View painted = paintInner ? surface : t;
             if (paintInner
                     && ALPHA_BG.get(painted) != null
@@ -780,6 +753,17 @@ public final class GlassBar {
                     clearSurfaceTints(child);
                 }
             }
+            if (search) {
+                // Clear the full-width header strip behind the pill
+                // (dump day: ancestor ColorDrawable) so map shows around it.
+                View par2 = t.getParent() instanceof View ? (View) t.getParent() : null;
+                for (int i = 0; i < 4 && par2 != null; i++) {
+                    if (par2.getBackground() instanceof android.graphics.drawable.ColorDrawable) {
+                        par2.setBackgroundColor(Color.TRANSPARENT);
+                    }
+                    par2 = par2.getParent() instanceof View ? (View) par2.getParent() : null;
+                }
+            }
             paintSurface(activity, painted, directions, search);
             if (painted != t) {
                 ALPHA_BG.put(t, ALPHA_BG.get(painted));
@@ -809,7 +793,8 @@ public final class GlassBar {
             int[] loc = new int[2];
             v.getLocationOnScreen(loc);
             int w = v.getWidth(), h = v.getHeight();
-            boolean searchText = text.equals("search here") || desc.contains("search here");
+            boolean searchText = text.equals("search here") || desc.contains("search here")
+                    || (v.getClass().getName().contains("CardView") && loc[1] < rootH / 4 && w > rootW / 2);
             boolean search = ((id.contains("search") || searchText)
                     && loc[1] < rootH / 3 && h >= dp(activity, 28) && h <= dp(activity, 76)
                     && w > rootW / 3);
@@ -968,6 +953,7 @@ public final class GlassBar {
             }
             if (nested) continue;
             if (pillDesign.get(i)) {
+                CTRL_TARGETS.put(t, searchFlags.get(i));
                 applyControlBg(activity, t, dirFlags.get(i), searchFlags.get(i));
                 continue;
             }
@@ -986,6 +972,7 @@ public final class GlassBar {
             } catch (Throwable ignored) {
             }
         }
+        if (!targets.isEmpty()) CONTROLS_NIGHT.put(activity, isNight(activity));
     }
 
     /** Capsule fill: light, dark, or near-black when the theme ground is black. */

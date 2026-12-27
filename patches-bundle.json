@@ -1,7 +1,7 @@
 {
  "created_at": "2026-12-27T19:20:00",
- "description": "BOS fork v2.10.81 - fix Day/night app icon PatchException on Maps 26.44.06: shared PNG decoder now supports 1/2/4-bit greyscale/palette and 16-bit PNGs (Maps ships a 1-bit icon/mask PNG), samples unpacked MSB-first and scaled to 8-bit, tRNS honoured. Everything else exactly as v2.10.80 (Maps chips surface fix, no periodic scan, icon full replacement). Code re-audited, trackers removed, no data collected. Not device-tested.",
- "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.81/patches-2.10.81.mpp",
+ "description": "BOS fork v2.10.82 - Maps glass fix from day dump: chips via drawable alpha (R8 renamed reflection, Chip.setBackground throws), search CardView itself painted day+night, header strip cleared, registry repaint after rebind no full rescan, legacy day/night icon patch default off (superseded by morphe fork resourceFile icon, day white night gradient). Code re-audited, trackers removed, no data collected. Not device-tested.",
+ "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.82/patches-2.10.82.mpp",
  "signature_download_url": "",
- "version": "2.10.81"
+ "version": "2.10.82"
 }

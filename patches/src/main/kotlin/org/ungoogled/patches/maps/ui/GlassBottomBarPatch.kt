@@ -212,11 +212,11 @@ private fun bosNightLegacy(pin: Png, canvas: Int): Png {
  */
 @Suppress("unused")
 val mapsdayNightIconPatch = resourcePatch(
-    name = "Day/night app icon",
+    name = "Day/night app icon (legacy, superseded)",
     description = "Original Google launcher icon with a white background in light mode " +
         "and a dark grey gradient background in dark mode, like the Phone icon. " +
         "Same icon, colour follows the system theme.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
     execute {
