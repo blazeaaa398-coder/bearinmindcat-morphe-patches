@@ -147,3 +147,11 @@ original shape/colours preserved, only own-background alpha lowered
 chip climb limited to chip-sized parents, mylocation button included,
 no-background surfaces stay stock, same day/night. No new hosts,
 permissions, trackers or data collection. Not device-tested.
+
+
+## v2.10.70 (BOS 1.0.66) — Maps icon/search/location/directions matte glass, night nav centre
+Device verdict on 1.0.65 (screenshots + dumps day/night): night icon still a gradient square inside a black frame; wide search pill opaque; location/compass and green directions opaque; night navigation capsule shifted right (dump: footer [132,2120,1212,2354], bottom_nav [264,2126,1080,2312] vs day [0..1080]/[132..948]).
+- Icon: transparent HQ pin foreground (near-white fades out) over Brave/Phone gradient background shape registered via resourceFile (Brave-proven), no same-name PNG conflict, no monochrome night layer, legacy night icon PNG gradient-filled to the edges. Day untouched.
+- Search pill, location/compass button, directions button: same matte-glass design as bottom capsule, a little denser (alpha 218/208 day, 224/214 night vs capsule 195/185, 205/195), directions keeps teal tint. MaterialCardView/FAB tint cleared by reflection so translucency actually shows. Chips/layers unchanged alpha-only. True backdrop blur has no platform API inside another app's view tree; matte look is translucent gradient + hairline stroke, honestly not blur.
+- Night nav: stale translationX/Y cleared on bar and full-width parents, parent left/right margins cleared, capsule centres as in day.
+No new hosts, permissions, trackers or data collection. Not device-tested.

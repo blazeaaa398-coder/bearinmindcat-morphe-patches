@@ -4,6 +4,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
@@ -143,57 +144,68 @@ private fun bosResize(src: Png, w: Int, h: Int): Png {
  * a gradient canvas with no inset of its own, per density.
  */
 private fun bosNightPin(src: Png, canvas: Int, insetX: Double, insetY: Double): Png {
+    // Transparent pin only (Brave-proven adaptive design): the gradient
+    // lives in the BACKGROUND layer, which always fills the mask.
+    // 1.0.65 made the foreground itself an opaque gradient canvas;
+    // ColorOS shrinks the foreground layer inside the mask, so Бос saw
+    // a gradient square inside a black frame. Here near-white (baked
+    // square + pin centre) fades to transparent, pin colours stay,
+    // supersampled 2x for smooth HQ edges, original inset scale.
     val up = bosResize(src, src.width * 2, src.height * 2)
     val px = up.argb.copyOf()
-    for (y in 0 until up.height) {
-        val canvasFrac = insetY + (y.toDouble() / up.height) * (1 - 2 * insetY)
-        val grad = bosGradientColor(canvasFrac)
-        for (x in 0 until up.width) {
-            val i = y * up.width + x
-            val c = px[i]
-            val a = c ushr 24
-            if (a == 0) { px[i] = grad; continue }
-            val r = (c shr 16) and 0xff
-            val g = (c shr 8) and 0xff
-            val b = c and 0xff
-            val lo = minOf(r, g, b)
-            val hi = maxOf(r, g, b)
-            val sat = hi - lo
-            var wgt = ((lo - 130) / 60.0).coerceIn(0.0, 1.0) *
-                (1 - (sat / 60.0).coerceIn(0.0, 1.0))
-            wgt = wgt * wgt * (3 - 2 * wgt)
-            if (wgt <= 0.0) continue
-            val gr = (grad shr 16) and 0xff
-            fun mix(ch: Int) = (ch + (gr - ch) * wgt).toInt().coerceIn(0, 255)
-            val na = maxOf(a, (wgt * 255).toInt())
-            px[i] = (na shl 24) or (mix(r) shl 16) or (mix(g) shl 8) or mix(b)
-        }
+    for (i in px.indices) {
+        val c = px[i]
+        val a = c ushr 24
+        if (a == 0) continue
+        val r = (c shr 16) and 0xff
+        val g = (c shr 8) and 0xff
+        val b = c and 0xff
+        val lo = minOf(r, g, b)
+        val hi = maxOf(r, g, b)
+        val sat = hi - lo
+        var wgt = ((lo - 130) / 60.0).coerceIn(0.0, 1.0) *
+            (1 - (sat / 60.0).coerceIn(0.0, 1.0))
+        wgt = wgt * wgt * (3 - 2 * wgt)
+        if (wgt <= 0.0) continue
+        val na = (a * (1 - wgt)).toInt().coerceIn(0, 255)
+        px[i] = (na shl 24) or (c and 0xffffff)
     }
     val processed = Png(up.width, up.height, px)
     val placedW = maxOf(1, (canvas * (1 - 2 * insetX)).toInt())
     val placedH = maxOf(1, (canvas * (1 - 2 * insetY)).toInt())
     val scaled = bosResize(processed, placedW, placedH)
-    val out = IntArray(canvas * canvas) { bosGradientColor((it / canvas).toDouble() / canvas) }
+    val out = IntArray(canvas * canvas) { 0 }
     val ox = (canvas - placedW) / 2
     val oy = (canvas - placedH) / 2
     for (y in 0 until placedH) for (x in 0 until placedW) {
-        val c = scaled.argb[y * placedW + x]
-        val a = (c ushr 24) / 255.0
-        if (a >= 0.999) { out[(oy + y) * canvas + ox + x] = c; continue }
-        val bg = out[(oy + y) * canvas + ox + x]
-        fun mix(fg: Int, bgc: Int) = (fg * a + bgc * (1 - a)).toInt().coerceIn(0, 255)
-        out[(oy + y) * canvas + ox + x] = (0xff shl 24) or
-            (mix((c shr 16) and 0xff, (bg shr 16) and 0xff) shl 16) or
-            (mix((c shr 8) and 0xff, (bg shr 8) and 0xff) shl 8) or
-            mix(c and 0xff, bg and 0xff)
+        out[(oy + y) * canvas + ox + x] = scaled.argb[y * placedW + x]
     }
     return Png(canvas, canvas, out)
 }
 
-private fun bosGradientPng(canvas: Int): Png =
-    Png(canvas, canvas, IntArray(canvas * canvas) {
+/** Legacy (non-adaptive) night icon: gradient filled to every edge
+ *  with the transparent pin composited on top, so a launcher using
+ *  the legacy PNG also shows no frame. */
+private fun bosNightLegacy(pin: Png, canvas: Int): Png {
+    val out = IntArray(canvas * canvas) {
         bosGradientColor((it / canvas).toDouble() / canvas)
-    })
+    }
+    for (y in 0 until minOf(canvas, pin.height)) {
+        for (x in 0 until minOf(canvas, pin.width)) {
+            val c = pin.argb[y * pin.width + x]
+            val a = (c ushr 24) / 255.0
+            if (a <= 0.001) continue
+            val bg = out[y * canvas + x]
+            fun mix(fg: Int, bgc: Int) =
+                (fg * a + bgc * (1 - a)).toInt().coerceIn(0, 255)
+            out[y * canvas + x] = (0xff shl 24) or
+                (mix((c shr 16) and 0xff, (bg shr 16) and 0xff) shl 16) or
+                (mix((c shr 8) and 0xff, (bg shr 8) and 0xff) shl 8) or
+                mix(c and 0xff, bg and 0xff)
+        }
+    }
+    return Png(canvas, canvas, out)
+}
 
 /**
  * BOS day/night launcher icon: original pin, white by day, Brave/Phone
@@ -240,14 +252,14 @@ val mapsdayNightIconPatch = resourcePatch(
             // Full-bleed gradient background: shape XML (Brave-proven
             // location) plus per-density PNGs, so no launcher can inset
             // it into an inner square with a black frame (1.0.64).
-            java.io.File(res, "drawable-night").mkdirs()
-            java.io.File(res, "drawable-night/bos_icon_background_night.xml")
-                .writeText(gradientXml)
-            for ((density, size) in densities) {
-                val dir = java.io.File(res, "drawable-night-$density")
-                dir.mkdirs()
-                java.io.File(dir, "bos_icon_background_night.png")
-                    .writeBytes(bosGradientPng(size).encodeRgba())
+            // resourceFile registers new resources with the patcher
+            // (Brave-proven); plain File writes under res/ are not
+            // guaranteed to be compiled in. Background is the gradient
+            // shape XML only: a same-name PNG in density folders can
+            // shadow/conflict with it during resource resolution.
+            resourceFile("res/drawable-night/bos_icon_background_night.xml").apply {
+                parentFile.mkdirs()
+                writeText(gradientXml)
             }
             var done = 0
             for ((type, name) in icons) {
@@ -263,7 +275,6 @@ val mapsdayNightIconPatch = resourcePatch(
                     Regex("<$tag\\b[^>]*(?:/>|>.*?</$tag>)", RegexOption.DOT_MATCHES_ALL)
                         .find(text)?.value
                 var foreground = layer("foreground") ?: continue
-                val monochrome = layer("monochrome")
                 fun inset(attr: String): Double {
                     val v = Regex("android:$attr=\"([0-9.]+)(%|dp)\"")
                         .find(foreground) ?: return 0.0
@@ -298,12 +309,20 @@ val mapsdayNightIconPatch = resourcePatch(
                         }
                         if (best != null) {
                             for ((density, size) in densities) {
-                                val dir = java.io.File(res, "drawable-night-$density")
-                                dir.mkdirs()
-                                java.io.File(dir, "bos_maps_pin_night.png")
-                                    .writeBytes(
-                                        bosNightPin(best, size, insetX, insetY).encodeRgba(),
-                                    )
+                                val pin = bosNightPin(best, size, insetX, insetY)
+                                resourceFile(
+                                    "res/drawable-night-$density/bos_maps_pin_night.png",
+                                ).apply {
+                                    parentFile.mkdirs()
+                                    writeBytes(pin.encodeRgba())
+                                }
+                                // Legacy icon PNG, gradient to the edges.
+                                resourceFile(
+                                    "res/$type-night-$density/$name.png",
+                                ).apply {
+                                    parentFile.mkdirs()
+                                    writeBytes(bosNightLegacy(pin, size).encodeRgba())
+                                }
                             }
                             foreground =
                                 "<foreground android:drawable=\"@drawable/bos_maps_pin_night\" />"
@@ -318,22 +337,26 @@ val mapsdayNightIconPatch = resourcePatch(
                     // full-bleed PNG background still fills the mask.
                 }
                 val nightDir = if (type == "mipmap") "mipmap-night-anydpi" else "drawable-night-anydpi"
-                java.io.File(res, nightDir).mkdirs()
-                java.io.File(res, "$nightDir/$name.xml").writeText(
+                // No monochrome layer at night: a themed-icon launcher
+                // must not replace the coloured pin on gradient.
+                val nightIcon =
                     "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                         "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n" +
                         "    <background android:drawable=\"@drawable/bos_icon_background_night\" />\n" +
                         "    " + foreground + "\n" +
-                        (if (monochrome != null) "    " + monochrome + "\n" else "") +
-                        "</adaptive-icon>\n",
-                )
-                val nightIcon = java.io.File(res, "$nightDir/$name.xml").readText()
+                        "</adaptive-icon>\n"
+                resourceFile("res/$nightDir/$name.xml").apply {
+                    parentFile.mkdirs()
+                    writeText(nightIcon)
+                }
                 for (dir in dirs) {
                     if (!dir.name.contains("anydpi")) continue
                     val combo = type + "-night-" + dir.name.removePrefix("$type-")
                     if (combo == nightDir) continue
-                    java.io.File(res, combo).mkdirs()
-                    java.io.File(res, "$combo/$name.xml").writeText(nightIcon)
+                    resourceFile("res/$combo/$name.xml").apply {
+                        parentFile.mkdirs()
+                        writeText(nightIcon)
+                    }
                 }
                 val bgRef = Regex(
                     "<background\\b[^>]*android:drawable=\"@(mipmap|drawable)/([^\"]+)\"",
@@ -341,19 +364,15 @@ val mapsdayNightIconPatch = resourcePatch(
                 if (bgRef != null) {
                     val bgType = bgRef.groupValues[1]
                     val bgName = bgRef.groupValues[2]
-                    java.io.File(res, "$bgType-night").mkdirs()
-                    java.io.File(res, "$bgType-night/$bgName.xml").writeText(gradientXml)
-                    for ((density, size) in densities) {
-                        val dir = java.io.File(res, "$bgType-night-$density")
-                        dir.mkdirs()
-                        java.io.File(dir, "$bgName.png")
-                            .writeBytes(bosGradientPng(size).encodeRgba())
+                    resourceFile("res/$bgType-night/$bgName.xml").apply {
+                        parentFile.mkdirs()
+                        writeText(gradientXml)
                     }
                 }
                 done++
             }
             if (done == 0) {
-                java.io.File(res, "drawable-night/bos_icon_background_night.xml").delete()
+                resourceFile("res/drawable-night/bos_icon_background_night.xml").delete()
             }
         }
     }
