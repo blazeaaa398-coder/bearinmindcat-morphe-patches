@@ -109,3 +109,20 @@ packages) and their shared helpers (BosDiagnostics/BosIcons/
 OriginalIcons) are removed from this fork; stock ColorOS apps are used
 as-is. Gmail/Maps glass capsule patches untouched by the merge.
 Not device-tested; candidate-first via BOS bundle 1.0.42-candidate1.
+
+## v2.10.67 (2026-12-27) — Maps night icon gradient like Brave/Phone
+Bos: dark Maps icon with exactly the Brave gradient, not flat black.
+Day/night app icon patch: night background drawable and the night
+override of the stock background resource are now the Brave/Phone
+linear gradient (#383838 top -> #262626 centre -> #141414 bottom,
+angle 270, centreY 0.5), same stops as BOS Brave 1.0.57/1.0.59.
+Original pin foreground/inset/monochrome copied verbatim; baked white
+square and white pin centre are faded transparent by the existing
+code, so the gradient shows through them by height. Day icon, Maps
+bar/capsule and WhatsApp opt-in untouched. No new hosts, permissions,
+trackers or data collection. Not device-tested; ColorOS launcher
+night-icon pickup can only be checked on the device.
+Glass search/chips/layers/compass/directions buttons assessed and
+NOT changed: they are Maps Compose surfaces without stable view ids
+in the extension; blanket alpha would fade text/icons and risk
+readability/clicks, unverifiable without a device dump.

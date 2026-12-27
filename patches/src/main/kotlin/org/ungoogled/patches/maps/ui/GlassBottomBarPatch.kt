@@ -82,9 +82,10 @@ val mapsGlassBarDiagnosticDumpPatch = bytecodePatch(
 
 /**
  * BOS day/night launcher icon: the original Google icon, white background
- * by day and black background by night, same foreground (M / pin). Reads
+ * by day and a Phone-style dark gradient background by night, same foreground (M / pin). Reads
  * the manifest icon names, copies their adaptive-icon foreground and
- * monochrome layers into mipmap-night-anydpi with a black background.
+ * monochrome layers into mipmap-night-anydpi with the Brave/Phone gradient background
+ * (#383838 top, #262626 centre, #141414 bottom).
  * Day resources are untouched. No artwork is added; layers are the app's
  * own references. Launcher may cache the icon across a theme switch.
  */
@@ -92,7 +93,7 @@ val mapsGlassBarDiagnosticDumpPatch = bytecodePatch(
 val mapsdayNightIconPatch = resourcePatch(
     name = "Day/night app icon",
     description = "Original Google launcher icon with a white background in light mode " +
-        "and a pure black background in dark mode. " +
+        "and a dark grey gradient background in dark mode, like the Phone icon. " +
         "Same icon, colour follows the system theme.",
     default = true,
 ) {
@@ -122,12 +123,10 @@ val mapsdayNightIconPatch = resourcePatch(
         if (icons.isNotEmpty()) {
             java.io.File(res, "drawable").mkdirs()
             val background = java.io.File(res, "drawable/bos_icon_background_night.xml")
-            background.writeText(
-                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-                    "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
-                    "android:shape=\"rectangle\">\n" +
-                    "    <solid android:color=\"#000000\" />\n</shape>\n",
-            )
+            // Same Phone-style gradient as the Brave dark icon
+            // (BOS 1.0.57/1.0.59): top lighter, centre #262626,
+            // bottom into shadow, convex look. Not flat black.
+            background.writeText("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<shape xmlns:android=\"http://schemas.android.com/apk/res/android\"\n    android:shape=\"rectangle\">\n    <gradient android:type=\"linear\" android:angle=\"270\"\n        android:startColor=\"#ff383838\" android:centerColor=\"#ff262626\"\n        android:centerY=\"0.5\" android:endColor=\"#ff141414\" />\n</shape>\n")
             var done = 0
             for ((type, name) in icons) {
                 // Any qualifier variant of the type (mipmap-anydpi,
@@ -153,7 +152,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 // transparent M. Putting black behind it is not enough:
                 // make the baked white transparent in a night copy of
                 // the foreground, keeping the gradient pin itself, so
-                // the pin sits directly on the black background at the
+                // the pin sits directly on the gradient background at the
                 // same scale. Day resources untouched; any unexpected
                 // layout falls back to the copied foreground.
                 try {
@@ -184,7 +183,7 @@ val mapsdayNightIconPatch = resourcePatch(
                                     // Near-white, low saturation = baked
                                     // background (incl. pin centre). Fade
                                     // alpha by whiteness so anti-aliased
-                                    // pin edges stay clean on black.
+                                    // pin edges stay clean on the gradient.
                                     if (lo > 130 && hi - lo < 60) {
                                         val keep = if (lo > 190) 0 else ((190 - lo) * 255 / 60).coerceIn(0, 255)
                                         out[i] = ((a * keep / 255) shl 24) or (c and 0xffffff)
@@ -242,7 +241,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 // Keep the original foreground inset: stripping it
                 // (1.0.19) enlarged the foreground layer and left a
                 // visible square inside the night icon (1.0.20
-                // screenshot). Pure black background, day untouched.
+                // screenshot). Gradient background, day untouched.
                 val nightDir = if (type == "mipmap") "mipmap-night-anydpi" else "drawable-night-anydpi"
                 java.io.File(res, nightDir).mkdirs()
                 java.io.File(res, "$nightDir/$name.xml").writeText(
@@ -259,7 +258,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 // (night-anydpi-v26, night-anydpi-v33, ...), and a
                 // night override of the stock background resource
                 // itself, so whichever resource the launcher resolves
-                // at night, its background is black. Day untouched.
+                // at night, its background is the gradient. Day untouched.
                 val nightIcon = java.io.File(res, "$nightDir/$name.xml").readText()
                 for (dir in dirs) {
                     if (!dir.name.contains("anydpi")) continue
@@ -276,12 +275,7 @@ val mapsdayNightIconPatch = resourcePatch(
                     val bgName = bgRef.groupValues[2]
                     for (dirName in listOf("$bgType-night", "$bgType-night-anydpi")) {
                         java.io.File(res, dirName).mkdirs()
-                        java.io.File(res, "$dirName/$bgName.xml").writeText(
-                            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-                                "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
-                                "android:shape=\"rectangle\">\n" +
-                                "    <solid android:color=\"#000000\" />\n</shape>\n",
-                        )
+                        java.io.File(res, "$dirName/$bgName.xml").writeText("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<shape xmlns:android=\"http://schemas.android.com/apk/res/android\"\n    android:shape=\"rectangle\">\n    <gradient android:type=\"linear\" android:angle=\"270\"\n        android:startColor=\"#ff383838\" android:centerColor=\"#ff262626\"\n        android:centerY=\"0.5\" android:endColor=\"#ff141414\" />\n</shape>\n")
                     }
                 }
                 done++
