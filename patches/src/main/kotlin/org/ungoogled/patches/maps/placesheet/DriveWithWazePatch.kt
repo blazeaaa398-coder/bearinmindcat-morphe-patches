@@ -59,7 +59,7 @@ internal val driveWithWazePatch = bytecodePatch(
     name = "Drive with Waze",
     description = "Adds a Drive with Waze action next to Directions on a place sheet, shown only when Waze " +
         "is installed.",
-    default = true,
+    default = false,
 ) {
     compatibleWith(COMPATIBILITY_MAPS)
     // DRIVE_WITH_WAZE is refreshed from the Customization switch at every Activity attach.
