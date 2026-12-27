@@ -78,6 +78,26 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Boolean> LAST_NIGHT = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> CONTROLS_NIGHT = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> CTRL_TARGETS = new WeakHashMap<>();
+    /** Fixed capsule geometry per activity: measured once at rest, never
+     *  follows live semantics bounds during scroll (they lag/stale). */
+    private static final WeakHashMap<Activity, int[]> FIXED = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, int[]> PENDING = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> PENDING_AT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> SHOWN = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> LAST_REST = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, View> STYLED_BAR = new WeakHashMap<>();
+    private static final WeakHashMap<View, android.graphics.drawable.Drawable> OUR_BG =
+            new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> CHIP_LISTENING =
+            new WeakHashMap<>();
+    private static boolean installed;
+    private static boolean applying;
+    private static final List<Rect> ITEMS = new ArrayList<>();
+    private static final Rect SELECTED = new Rect();
+
+    private GlassBar() {
+    }
+
 
     public static synchronized void install(Application app) {
         if (installed || app == null) return;

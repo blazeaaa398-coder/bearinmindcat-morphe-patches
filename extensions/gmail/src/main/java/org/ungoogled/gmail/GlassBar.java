@@ -76,6 +76,40 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> SETTLE_TOKEN = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> TRACKING = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> LAST_NIGHT = new WeakHashMap<>();
+    /** Fixed capsule geometry per activity: measured once at rest, never
+     *  follows live semantics bounds during scroll (they lag/stale). */
+    private static final WeakHashMap<Activity, int[]> FIXED = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, int[]> PENDING = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> PENDING_AT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> SHOWN = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> LAST_REST = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, View> STYLED_BAR = new WeakHashMap<>();
+    private static final WeakHashMap<View, android.graphics.drawable.Drawable> OUR_BG =
+            new WeakHashMap<>();
+    private static boolean installed;
+    private static boolean applying;
+    private static final List<Rect> ITEMS = new ArrayList<>();
+    private static final Rect SELECTED = new Rect();
+    private static final WeakHashMap<Activity, Boolean> AI_DONE = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Integer> AI_ATTEMPTS = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> AI_LAST_TRY = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> AI_DRAWER = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> AI_CLICK_AT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Integer> AI_REAL_CLICKS = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Integer> AI_LIST_SIG = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> AI_DRAWER_AT = new WeakHashMap<>();
+    private static final WeakHashMap<View, Float> AI_SAVED_ALPHA = new WeakHashMap<>();
+    private static final WeakHashMap<View, Integer> AI_SAVED_SCRIM = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> WAS_STOPPED = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, View> AI_COVER = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, java.util.List<WeakReference<View>>> AI_HIDDEN_CONTENT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Long> AI_COVER_AT = new WeakHashMap<>();
+    private static final WeakHashMap<Activity, Boolean> AI_FINISHING = new WeakHashMap<>();
+    /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
+
+    private GlassBar() {
+    }
+
 
     public static synchronized void install(Application app) {
         if (installed || app == null) return;
