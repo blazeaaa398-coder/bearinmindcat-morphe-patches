@@ -1,5 +1,33 @@
 # BOS fork audit
 
+## v2.10.74 (2026-12-27) — Maps glass inner surface + night icon baked legacy
+Device verdict on BOS 1.0.69: nothing changed - Parks/Restaurants/
+Groceries, layers, location and directions still opaque; night icon
+still a gradient square with black gaps at sides/top/bottom; day icon
+fine, search/bottom capsule right. Dump maps-glass-dump_12_whjh.txt
+proof: composeViews=0 (real Views, not Compose); location matched
+container mylocation_button 201x192 but the opaque white square is
+inner fab_icon 144x144 (72%/75%) - old code painted the container and
+only cleared inner ViewGroups filling >=90%; layers anchor
+location_fab_tutorial_anchor is a plain View at button bounds - inner
+clearing only touched ViewGroups; chip/FAB tints were cleared with
+null, which resets several to opaque theme defaults. Fix: paint the
+largest inner surface with its own background (50-100% of target),
+clear target + every large descendant background/tint (any View),
+transparent tint state lists never null, chip/side target accepted
+without background/clickable flags, fab_icon id detection, chips/
+layers/location/directions alpha a little denser than bottom capsule
+and more translucent than search, diagnostic dump now includes
+top/right hierarchy with background class/clickable/ours flag.
+Search and bottom capsule untouched. Night icon: YouTube-proven
+method (approved 1.0.67) - baked night legacy PNG per density
+(Brave gradient + original pin to every edge, gradient through pin
+centre), night adaptive also in anydpi without -v26, stock background
+resource night-overridden with the gradient; adaptive gradient
+background + original pin foreground kept. Day icon untouched.
+No new hosts, permissions, trackers or data collection.
+Not device-tested.
+
 ## v2.10.73 (2026-12-27) — Maps chips/side buttons glass, night icon Brave method
 
 Device verdict on BOS 1.0.68: search glass right; Parks/Restaurants/

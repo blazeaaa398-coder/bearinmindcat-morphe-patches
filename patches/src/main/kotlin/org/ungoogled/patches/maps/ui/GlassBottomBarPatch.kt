@@ -169,6 +169,34 @@ private fun bosNightForeground(src: Png, canvas: Int): Png {
     return bosResize(Png(up.width, up.height, px), canvas, canvas)
 }
 
+/** Baked night legacy icon: Brave gradient filling the whole canvas,
+ *  pin composited over it at original scale, white centre gradient.
+ *  YouTube-proven on Bos's ColorOS (approved 1.0.67): the launcher
+ *  picks the night legacy PNG per density, so without it Maps fell
+ *  back to the stock legacy square on a black plate with black gaps
+ *  at the sides/top/bottom through 1.0.64-1.0.69, whatever the
+ *  adaptive layers said. */
+private fun bosNightLegacy(pin: Png, canvas: Int): Png {
+    val out = IntArray(canvas * canvas) {
+        bosGradientColor((it / canvas).toDouble() / canvas)
+    }
+    for (y in 0 until minOf(canvas, pin.height)) {
+        for (x in 0 until minOf(canvas, pin.width)) {
+            val c = pin.argb[y * pin.width + x]
+            val a = (c ushr 24) / 255.0
+            if (a <= 0.001) continue
+            val bg = out[y * canvas + x]
+            fun mix(fg: Int, bgc: Int) =
+                (fg * a + bgc * (1 - a)).toInt().coerceIn(0, 255)
+            out[y * canvas + x] = (0xff shl 24) or
+                (mix((c shr 16) and 0xff, (bg shr 16) and 0xff) shl 16) or
+                (mix((c shr 8) and 0xff, (bg shr 8) and 0xff) shl 8) or
+                mix(c and 0xff, bg and 0xff)
+        }
+    }
+    return Png(canvas, canvas, out)
+}
+
 /**
  * BOS day/night launcher icon: original pin at original size, white by
  * day, Brave/Phone dark gradient by night filling the whole icon to
@@ -260,6 +288,16 @@ val mapsdayNightIconPatch = resourcePatch(
                                     parentFile.mkdirs()
                                     writeBytes(pin.encodeRgba())
                                 }
+                                // Night legacy icon, baked gradient+pin
+                                // to every edge (YouTube-proven): this
+                                // is the resource ColorOS actually
+                                // renders for Maps at night.
+                                java.io.File(
+                                    res, "$type-night-$density/$name.png",
+                                ).apply {
+                                    parentFile.mkdirs()
+                                    writeBytes(bosNightLegacy(pin, size).encodeRgba())
+                                }
                             }
                         }
                     }
@@ -271,15 +309,34 @@ val mapsdayNightIconPatch = resourcePatch(
                     "    <background android:drawable=\"@drawable/bos_icon_background_night\" />\n" +
                     "    " + foreground + "\n" +
                     "</adaptive-icon>\n"
+                val nightDirs = linkedSetOf("$type-night-anydpi")
                 for ((dir, _) in sources) {
                     // Night qualifier before density/version:
                     // mipmap-anydpi-v26 -> mipmap-night-anydpi-v26.
                     val parts = dir.name.split("-").toMutableList()
                     parts.add(1, "night")
-                    val nightDir = parts.joinToString("-")
+                    nightDirs.add(parts.joinToString("-"))
+                }
+                for (nightDir in nightDirs) {
                     java.io.File(res, "$nightDir/$name.xml").apply {
                         parentFile.mkdirs()
                         writeText(nightIcon)
+                    }
+                }
+                // Night-override the stock background resource itself
+                // (YouTube-proven): launchers that resolve the stock
+                // adaptive icon at night then still get the gradient
+                // background instead of white/black gaps.
+                val bgRef = Regex(
+                    "<background\\b[^>]*android:drawable=\"@(mipmap|drawable)/([^\"]+)\"",
+                ).find(text)
+                if (bgRef != null) {
+                    java.io.File(
+                        res,
+                        "${bgRef.groupValues[1]}-night/${bgRef.groupValues[2]}.xml",
+                    ).apply {
+                        parentFile.mkdirs()
+                        writeText(gradientXml)
                     }
                 }
                 done++

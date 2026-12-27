@@ -330,6 +330,32 @@ public final class GlassBar {
         }
 
         if (dumpPatched()) {
+            dump.append("== top/right hierarchy ==\n");
+            int dumpLines = 0;
+            for (View v : all) {
+                if (dumpLines >= 220) break;
+                int[] loc = new int[2];
+                v.getLocationOnScreen(loc);
+                boolean topArea = loc[1] < rootH / 3;
+                boolean rightArea = loc[0] > rootW * 0.6f;
+                if ((!topArea && !rightArea) || v.getHeight() == 0 || v.getWidth() == 0) continue;
+                String txt = v instanceof TextView && ((TextView) v).getText() != null
+                        ? ((TextView) v).getText().toString() : "";
+                dump.append(v.getClass().getName())
+                        .append(" id=").append(idName(v))
+                        .append(" desc=").append(String.valueOf(v.getContentDescription()))
+                        .append(" text=").append(txt)
+                        .append(" bounds=[").append(loc[0]).append(',').append(loc[1])
+                        .append(',').append(loc[0] + v.getWidth()).append(',')
+                        .append(loc[1] + v.getHeight()).append("]")
+                        .append(" bg=").append(v.getBackground() == null ? "null"
+                                : v.getBackground().getClass().getName())
+                        .append(" click=").append(v.isClickable())
+                        .append(" ours=").append(v.getBackground() != null
+                                && v.getBackground() == ALPHA_BG.get(v))
+                        .append('\n');
+                dumpLines++;
+            }
             View sb = STYLED_BAR.get(activity);
             dump.append("styledBar=").append(sb == null ? "none" : sb.getClass().getName()
                     + " bounds=" + boundsOf(sb) + " paddingTop=" + sb.getPaddingTop()
@@ -468,16 +494,16 @@ public final class GlassBar {
         // 195/185 day) and clearly more translucent than search.
         if (directions) {
             colors = night
-                    ? new int[]{Color.argb(208, 38, 150, 165), Color.argb(198, 24, 128, 145)}
-                    : new int[]{Color.argb(200, 0, 112, 118), Color.argb(190, 0, 96, 104)};
+                    ? new int[]{Color.argb(198, 38, 150, 165), Color.argb(188, 24, 128, 145)}
+                    : new int[]{Color.argb(192, 0, 112, 118), Color.argb(182, 0, 96, 104)};
         } else if (search) {
             colors = night
                     ? new int[]{Color.argb(224, 58, 60, 72), Color.argb(214, 46, 48, 60)}
                     : new int[]{Color.argb(218, 238, 242, 248), Color.argb(208, 222, 230, 240)};
         } else {
             colors = night
-                    ? new int[]{Color.argb(208, 58, 60, 72), Color.argb(198, 46, 48, 60)}
-                    : new int[]{Color.argb(200, 238, 242, 248), Color.argb(190, 222, 230, 240)};
+                    ? new int[]{Color.argb(200, 58, 60, 72), Color.argb(190, 46, 48, 60)}
+                    : new int[]{Color.argb(194, 238, 242, 248), Color.argb(184, 222, 230, 240)};
         }
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, colors);
@@ -492,91 +518,139 @@ public final class GlassBar {
         return bg;
     }
 
+    /** Clear every tint that can draw an opaque fill over a background:
+     *  MaterialCardView card colour, FAB/Chip/MaterialButton/generic
+     *  background tint. Transparent state lists, never null: null resets
+     *  several of these to the theme default (opaque surface colour),
+     *  which is how chips/location/directions stayed solid on device
+     *  while the search card went translucent. */
+    private static void clearSurfaceTints(View t) {
+        String cls = t.getClass().getName();
+        android.content.res.ColorStateList clear =
+                android.content.res.ColorStateList.valueOf(Color.TRANSPARENT);
+        try { t.setBackgroundTintList(clear); } catch (Throwable ignored) { }
+        if (cls.contains("MaterialCardView")) {
+            try {
+                t.getClass().getMethod("setCardBackgroundColor", int.class)
+                        .invoke(t, Color.TRANSPARENT);
+            } catch (Throwable ignored) { }
+            try {
+                t.getClass().getMethod("setStrokeWidth", int.class).invoke(t, 0);
+            } catch (Throwable ignored) { }
+            try {
+                t.getClass().getMethod("setCardElevation", float.class).invoke(t, 0f);
+            } catch (Throwable ignored) { }
+        }
+        if (cls.contains("FloatingActionButton")) {
+            try {
+                t.getClass().getMethod("setBackgroundTintList",
+                        android.content.res.ColorStateList.class).invoke(t, clear);
+            } catch (Throwable ignored) { }
+            try {
+                t.getClass().getMethod("setCompatElevation", float.class).invoke(t, 0f);
+            } catch (Throwable ignored) { }
+        }
+        if (cls.contains("Chip")) {
+            try {
+                t.getClass().getMethod("setChipBackgroundColor",
+                        android.content.res.ColorStateList.class).invoke(t, clear);
+            } catch (Throwable ignored) { }
+            try {
+                t.getClass().getMethod("setChipStrokeWidth", float.class).invoke(t, 0f);
+            } catch (Throwable ignored) { }
+            try {
+                t.getClass().getMethod("setChipElevation", float.class).invoke(t, 0f);
+            } catch (Throwable ignored) { }
+        }
+        if (cls.contains("MaterialButton")) {
+            try {
+                t.getClass().getMethod("setStrokeWidth", int.class).invoke(t, 0);
+            } catch (Throwable ignored) { }
+        }
+        try { t.setElevation(0f); } catch (Throwable ignored) { }
+    }
+
+    private static void paintSurface(Activity activity, View t, boolean directions,
+                                     boolean search) {
+        clearSurfaceTints(t);
+        GradientDrawable bg = controlBg(activity, t, directions, search);
+        t.setBackground(bg);
+        t.setClipToOutline(true);
+        ALPHA_BG.put(t, bg);
+        CTRL_NIGHT.put(t, isNight(activity));
+    }
+
     private static void applyControlBg(Activity activity, View t, boolean directions,
                                        boolean search) {
         boolean night = isNight(activity);
         if (ALPHA_BG.get(t) != null && t.getBackground() == ALPHA_BG.get(t)
                 && Boolean.valueOf(night).equals(CTRL_NIGHT.get(t))) return;
         try {
-            // MaterialCardView / FAB draw their own tint over the View
-            // background: clear it (reflection, no compile dependency) so
-            // the translucent gradient is what actually shows. This is
-            // why alpha-only left search/location/directions opaque.
-            String cls = t.getClass().getName();
-            if (cls.contains("MaterialCardView")) {
-                try {
-                    t.getClass().getMethod("setCardBackgroundColor", int.class)
-                            .invoke(t, Color.TRANSPARENT);
-                } catch (Throwable ignored) { }
-                try {
-                    t.getClass().getMethod("setStrokeWidth", int.class).invoke(t, 0);
-                } catch (Throwable ignored) { }
-                try {
-                    t.getClass().getMethod("setCardElevation", float.class).invoke(t, 0f);
-                } catch (Throwable ignored) { }
+            // Dump-first (2026-12-27, maps-glass-dump_12): composeViews=0,
+            // the real painted surface is usually an INNER view, not the
+            // matched container. Location: mylocation_button is a
+            // 201x192 container, the opaque white square is its child
+            // fab_icon 144x144 (72%/75% of the container) - the old code
+            // painted the container and only cleared inner ViewGroups
+            // filling >=90%, so fab_icon stayed solid. Layers:
+            // location_fab_tutorial_anchor is a plain View at exactly the
+            // button bounds - inner clearing only touched ViewGroups.
+            // Chips/directions: same shape, inner card/FAB surface with
+            // its own tint. So: find the largest inner surface with its
+            // own background (50-100% of the target), paint THAT, and
+            // clear backgrounds/tints of the target and every other
+            // large descendant (any View, not only ViewGroup).
+            List<View> inner = new ArrayList<>();
+            if (t instanceof ViewGroup) collect(t, inner, 0);
+            View surface = null;
+            long surfaceArea = 0;
+            for (View child : inner) {
+                if (child == t || child.getBackground() == null) continue;
+                if (child.getWidth() < t.getWidth() * 0.5f
+                        || child.getHeight() < t.getHeight() * 0.5f
+                        || child.getWidth() > t.getWidth()
+                        || child.getHeight() > t.getHeight()) continue;
+                long area = (long) child.getWidth() * child.getHeight();
+                if (area > surfaceArea) { surfaceArea = area; surface = child; }
             }
-            if (cls.contains("FloatingActionButton")) {
-                try {
-                    t.getClass().getMethod("setBackgroundTintList",
-                            android.content.res.ColorStateList.class).invoke(t, (Object) null);
-                } catch (Throwable ignored) { }
-                try {
-                    t.getClass().getMethod("setCompatElevation", float.class).invoke(t, 0f);
-                } catch (Throwable ignored) { }
+            long targetArea = (long) t.getWidth() * t.getHeight();
+            boolean paintInner = surface != null && surfaceArea < targetArea * 0.92f;
+            View painted = paintInner ? surface : t;
+            if (paintInner
+                    && ALPHA_BG.get(painted) != null
+                    && painted.getBackground() == ALPHA_BG.get(painted)
+                    && Boolean.valueOf(night).equals(CTRL_NIGHT.get(painted))) {
+                ALPHA_BG.put(t, ALPHA_BG.get(painted));
+                CTRL_NIGHT.put(t, night);
+                return;
             }
-            // Chip / MaterialButton / generic tint: these draw their own
-            // opaque fill over the View background (chips stayed solid
-            // dark on device while search, a card, went translucent).
-            try { t.setBackgroundTintList(null); } catch (Throwable ignored) { }
-            if (cls.contains("Chip")) {
-                try {
-                    t.getClass().getMethod("setChipBackgroundColor",
-                            android.content.res.ColorStateList.class)
-                            .invoke(t, (Object) null);
-                } catch (Throwable ignored) { }
-                try {
-                    t.getClass().getMethod("setChipStrokeWidth", float.class).invoke(t, 0f);
-                } catch (Throwable ignored) { }
-                try {
-                    t.getClass().getMethod("setChipElevation", float.class).invoke(t, 0f);
-                } catch (Throwable ignored) { }
-            }
-            if (cls.contains("MaterialButton")) {
-                try {
-                    t.getClass().getMethod("setStrokeWidth", int.class).invoke(t, 0);
-                } catch (Throwable ignored) { }
-            }
-            // A same-size parent backing (tray) must not stay opaque
-            // around the translucent surface: clear only, never draw.
+            // Same-size parent backing (tray): clear only, never draw.
             View par = t.getParent() instanceof View ? (View) t.getParent() : null;
             if (par != null && par.getBackground() != null
                     && par.getWidth() <= t.getWidth() + dp(activity, 16)
                     && par.getHeight() <= t.getHeight() + dp(activity, 16)) {
                 par.setBackgroundColor(Color.TRANSPARENT);
-                try { par.setBackgroundTintList(null); } catch (Throwable ignored) { }
+                clearSurfaceTints(par);
             }
-            t.setElevation(0f);
-            // Inner containers that fill the surface must not stay opaque
-            // white/dark inside the translucent pill (that inner card on
-            // a glass tray is exactly what 1.0.67 showed). Clear only
-            // filling ViewGroup backgrounds; icons/text untouched.
-            if (t instanceof ViewGroup) {
-                List<View> inner = new ArrayList<>();
-                collect(t, inner, 0);
-                for (View child : inner) {
-                    if (child == t || !(child instanceof ViewGroup)) continue;
-                    if (child.getBackground() != null
-                            && child.getWidth() >= t.getWidth() * 0.9f
-                            && child.getHeight() >= t.getHeight() * 0.9f) {
+            if (paintInner) {
+                t.setBackgroundColor(Color.TRANSPARENT);
+                clearSurfaceTints(t);
+            }
+            for (View child : inner) {
+                if (child == t || child == painted) continue;
+                if (child.getWidth() >= t.getWidth() * 0.5f
+                        && child.getHeight() >= t.getHeight() * 0.5f) {
+                    if (child.getBackground() != null) {
                         child.setBackgroundColor(Color.TRANSPARENT);
                     }
+                    clearSurfaceTints(child);
                 }
             }
-            GradientDrawable bg = controlBg(activity, t, directions, search);
-            t.setBackground(bg);
-            t.setClipToOutline(true);
-            ALPHA_BG.put(t, bg);
-            CTRL_NIGHT.put(t, night);
+            paintSurface(activity, painted, directions, search);
+            if (painted != t) {
+                ALPHA_BG.put(t, ALPHA_BG.get(painted));
+                CTRL_NIGHT.put(t, night);
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -606,13 +680,14 @@ public final class GlassBar {
                     && loc[1] < rootH / 3 && h >= dp(activity, 28) && h <= dp(activity, 76)
                     && w > rootW / 3);
             boolean chip = false;
-            for (String word : chipWords) if (text.equals(word)) chip = true;
+            for (String word : chipWords) if (text.equals(word) || desc.equals(word)) chip = true;
             // Chip label TextView is only ~20dp tall; requiring 28dp
             // here meant Parks/Restaurants/Groceries never matched on
             // device (1.0.68 screenshot: chips solid, search glass).
             chip = chip && loc[1] < rootH / 3 && h >= dp(activity, 14)
                     && h <= dp(activity, 56) && w <= rootW / 2;
             boolean location = (id.contains("mylocation") || id.contains("location_fab")
+                    || id.equals("fab_icon")
                     || id.contains("compass") || desc.contains("re-center")
                     || desc.contains("my location") || desc.contains("compass"))
                     && loc[0] > rootW * 0.6f && w >= dp(activity, 36)
@@ -674,10 +749,7 @@ public final class GlassBar {
                 View cur = v;
                 target = null;
                 for (int i = 0; i < 5; i++) {
-                    boolean surface = cur.getBackground() != null
-                            || cur.getClass().getName().contains("MaterialCardView")
-                            || cur.getClass().getName().contains("Chip")
-                            || cur.isClickable();
+                    boolean surface = true;
                     if (surface && cur.getHeight() >= dp(activity, 32)
                             && cur.getHeight() <= dp(activity, 56)
                             && cur.getWidth() <= w + dp(activity, 96)
@@ -698,21 +770,18 @@ public final class GlassBar {
                 View cur = v;
                 target = null;
                 for (int i = 0; i < 4; i++) {
-                    boolean surface = cur.getBackground() != null
-                            || cur.getClass().getName().contains("MaterialCardView")
-                            || cur.getClass().getName().contains("FloatingActionButton")
-                            || cur.isClickable();
+                    boolean surface = true;
                     if (surface && cur.getWidth() >= dp(activity, 36)
-                            && cur.getWidth() <= dp(activity, 80)
+                            && cur.getWidth() <= dp(activity, 88)
                             && cur.getHeight() >= dp(activity, 36)
-                            && cur.getHeight() <= dp(activity, 80)) {
+                            && cur.getHeight() <= dp(activity, 88)) {
                         target = cur;
                         break;
                     }
                     if (!(cur.getParent() instanceof View)) break;
                     View parent = (View) cur.getParent();
-                    if (parent.getWidth() > dp(activity, 80)
-                            || parent.getHeight() > dp(activity, 80)) break;
+                    if (parent.getWidth() > dp(activity, 88)
+                            || parent.getHeight() > dp(activity, 88)) break;
                     cur = parent;
                 }
                 if (target == null) continue;
