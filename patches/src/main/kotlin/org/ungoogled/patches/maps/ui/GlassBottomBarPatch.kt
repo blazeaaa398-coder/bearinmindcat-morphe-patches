@@ -52,33 +52,6 @@ val mapsGlassBarPatch = bytecodePatch(
     }
 }
 
-/**
- * Diagnostic dump for the glass bar, off by default: rewrites the extension's
- * dumpPatched() marker to true, so the bottom-area view hierarchy is written
- * to Downloads/maps-glass-dump.txt via MediaStore (no new permission), with a copy in the app's external files folder. Local file only.
- */
-@Suppress("unused")
-val mapsGlassBarDiagnosticDumpPatch = bytecodePatch(
-    name = "Glass bar diagnostic dump",
-    description = "Writes maps-glass-dump.txt to the Downloads folder with " +
-        "the bottom bar hierarchy, so a failed glass bar can be fixed from evidence. " +
-        "Local file only, nothing is sent anywhere.",
-    default = false,
-) {
-    compatibleWith(COMPATIBILITY_MAPS)
-    dependsOn(mapsGlassBarPatch)
-
-    execute {
-        val method = mutableClassDefBy(GLASS_BAR).methods.singleOrNull {
-            it.name == "dumpPatched" && it.parameterTypes.isEmpty() && it.returnType == "Z"
-        } ?: throw PatchException("extension marker $GLASS_BAR->dumpPatched() not found")
-        val first = method.implementation!!.instructions.first()
-        if (first.opcode != Opcode.CONST_4 || (first as NarrowLiteralInstruction).narrowLiteral != 0) {
-            throw PatchException("dumpPatched() no longer starts with const/4 v0, 0x0")
-        }
-        method.replaceInstruction(0, "const/4 v0, 0x1")
-    }
-}
 
 /** Brave/Phone night gradient stops, by canvas height fraction. */
 private fun bosGradientColor(frac: Double): Int {

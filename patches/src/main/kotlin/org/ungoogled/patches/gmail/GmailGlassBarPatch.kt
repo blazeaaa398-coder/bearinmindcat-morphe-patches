@@ -62,33 +62,6 @@ val gmailGlassBarPatch = bytecodePatch(
     }
 }
 
-/**
- * Diagnostic dump for the glass bar, off by default: rewrites the extension's
- * dumpPatched() marker to true, so the bottom-area view hierarchy is written
- * to Downloads/gmail-glass-dump.txt via MediaStore (no new permission), with a copy in the app's external files folder. Local file only.
- */
-@Suppress("unused")
-val gmailGlassBarDiagnosticDumpPatch = bytecodePatch(
-    name = "Glass bar diagnostic dump",
-    description = "Writes gmail-glass-dump.txt to the Downloads folder with " +
-        "the bottom bar hierarchy and scroll geometry log, so a failed glass bar can be " +
-        "fixed from evidence. Local file only, nothing is sent anywhere.",
-    default = false,
-) {
-    compatibleWith(COMPATIBILITY_GMAIL)
-    dependsOn(gmailGlassBarPatch)
-
-    execute {
-        val method = mutableClassDefBy(GLASS_BAR).methods.singleOrNull {
-            it.name == "dumpPatched" && it.parameterTypes.isEmpty() && it.returnType == "Z"
-        } ?: throw PatchException("extension marker $GLASS_BAR->dumpPatched() not found")
-        val first = method.implementation!!.instructions.first()
-        if (first.opcode != Opcode.CONST_4 || (first as NarrowLiteralInstruction).narrowLiteral != 0) {
-            throw PatchException("dumpPatched() no longer starts with const/4 v0, 0x0")
-        }
-        method.replaceInstruction(0, "const/4 v0, 0x1")
-    }
-}
 
 /**
  * BOS day/night launcher icon: the original Google icon, white background

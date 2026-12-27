@@ -1,12 +1,6 @@
 package org.ungoogled.gmail;
 
 import android.app.Activity;
-import android.content.ContentValues;
-import android.database.Cursor;
-import android.net.Uri;
-import android.os.Build;
-import android.os.Environment;
-import android.provider.MediaStore;
 import android.app.Application;
 import android.content.Context;
 import android.content.res.Configuration;
@@ -34,9 +28,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.File;
-import java.io.FileWriter;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -68,13 +59,11 @@ import java.util.WeakHashMap;
  * shows through the margins and faintly through the capsule itself.
  *
  * Privacy: view properties only. No network, no analytics, no identifiers,
- * no permissions. The optional diagnostic dump (separate patch, off by
- * default) writes the bottom-area view hierarchy to a local file only.
+ * no permissions.
  */
 public final class GlassBar {
     private static final String OVERLAY_TAG = "bos.glass.capsule";
     private static final String[] LABELS = {"mail", "chat", "meet", "пошта", "почта", "чат"};
-    private static final String DUMP_FILE = "gmail-glass-dump.txt";
     private static final WeakHashMap<Activity, Boolean> LISTENING = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Long> LAST_APPLY = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> STYLED = new WeakHashMap<>();
@@ -87,48 +76,6 @@ public final class GlassBar {
     private static final WeakHashMap<Activity, Long> SETTLE_TOKEN = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> TRACKING = new WeakHashMap<>();
     private static final WeakHashMap<Activity, Boolean> LAST_NIGHT = new WeakHashMap<>();
-    /** Fixed capsule geometry per activity: measured once at rest, never
-     *  follows live semantics bounds during scroll (they lag/stale). */
-    private static final WeakHashMap<Activity, int[]> FIXED = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, int[]> PENDING = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Long> PENDING_AT = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Boolean> SHOWN = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Long> LAST_REST = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, View> STYLED_BAR = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, String> LAST_DUMP = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Long> LAST_DUMP_AT = new WeakHashMap<>();
-    private static final WeakHashMap<View, android.graphics.drawable.Drawable> OUR_BG =
-            new WeakHashMap<>();
-    private static boolean installed;
-    private static boolean applying;
-    private static final List<Rect> ITEMS = new ArrayList<>();
-    private static final Rect SELECTED = new Rect();
-    private static final WeakHashMap<Activity, Boolean> AI_DONE = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Integer> AI_ATTEMPTS = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Long> AI_LAST_TRY = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Boolean> AI_DRAWER = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Long> AI_CLICK_AT = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Integer> AI_REAL_CLICKS = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Integer> AI_LIST_SIG = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Long> AI_DRAWER_AT = new WeakHashMap<>();
-    private static final WeakHashMap<View, Float> AI_SAVED_ALPHA = new WeakHashMap<>();
-    private static final WeakHashMap<View, Integer> AI_SAVED_SCRIM = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Boolean> WAS_STOPPED = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, View> AI_COVER = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, java.util.List<WeakReference<View>>> AI_HIDDEN_CONTENT = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Long> AI_COVER_AT = new WeakHashMap<>();
-    private static final WeakHashMap<Activity, Boolean> AI_FINISHING = new WeakHashMap<>();
-    /** Scroll-geometry ring log, only filled when the diagnostic dump patch is on. */
-    private static final StringBuilder SCROLL_LOG = new StringBuilder();
-    private static String lastScrollLine = "";
-
-    private GlassBar() {
-    }
-
-    /** Marker rewritten to true by the diagnostic dump patch; off by default. */
-    public static boolean dumpPatched() {
-        return false;
-    }
 
     public static synchronized void install(Application app) {
         if (installed || app == null) return;
@@ -292,13 +239,13 @@ public final class GlassBar {
                     // 120fps fast path (1.0.25): global layout fires
                     // on every scroll frame while the list lays out
                     // rows. If the capsule is already styled and
-                    // intact and no dump is due, do literally
+                    // intact, do literally
                     // nothing: no watchdog findViewById traversal,
                     // no centred check, no hierarchy scan. A
                     // recreated/reset bar fails capsuleIntact and
                     // falls through to the full apply immediately.
                     View bar = STYLED_BAR.get(activity);
-                    if (!dumpPatched() && bar != null
+                    if (bar != null
                             && capsuleIntact(activity, bar, isNight(activity))
                             && bar.getPaddingTop() == bar.getPaddingBottom()) return;
                     apply(activity);
@@ -363,13 +310,11 @@ public final class GlassBar {
         }
         if (intact) {
             // Bar is fine. Still service All inboxes (Gmail) and an
-            // honest periodic dump refresh; neither may be skipped
+            // neither may be skipped
             // just because the capsule is already styled.
-            boolean dumpDue = dumpPatched() && (LAST_DUMP_AT.get(activity) == null
-                    || now - LAST_DUMP_AT.get(activity) >= 15000);
-            if (!allInboxesPending(activity) && !dumpDue) return;
+            if (!allInboxesPending(activity)) return;
             Long last = LAST_APPLY.get(activity);
-            if (!dumpDue && last != null && now - last < (allInboxesPending(activity) ? 100 : 300)) return;
+            if (last != null && now - last < (allInboxesPending(activity) ? 100 : 300)) return;
         } else if (styledBar == null && !nightChanged) {
             // No bar styled yet: throttle full hierarchy scans only.
             // A styled-but-broken bar (Gmail recreates hub_tabs_nav per
@@ -397,11 +342,6 @@ public final class GlassBar {
         List<View> all = new ArrayList<>();
         collect(decor, all, 0);
         // restoreAllInboxes removed in 1.0.24: manual All inboxes, fast open
-
-        StringBuilder dump = new StringBuilder();
-        dump.append("glass-bar-dump v1 activity=").append(activity.getClass().getName())
-                .append(" root=").append(rootW).append('x').append(rootH)
-                .append(" night=").append(isNight(activity)).append('\n');
 
         View best = null;
         int bestScore = -1;
@@ -436,14 +376,6 @@ public final class GlassBar {
             if (lower.contains("tab")) score += 20;
             if (((ViewGroup) v).getChildCount() >= 2) score += 10;
             if (score <= 0) continue;
-            dump.append("candidate score=").append(score)
-                    .append(" labels=").append(labels)
-                    .append(" class=").append(cls)
-                    .append(" id=").append(idName(v))
-                    .append(" bounds=[").append(loc[0]).append(',').append(top)
-                    .append(',').append(loc[0] + w).append(',').append(top + h).append(']')
-                    .append(" children=").append(((ViewGroup) v).getChildCount())
-                    .append('\n');
             // Gmail: style ONLY the real BottomNavigationView
             // (hub_tabs_nav), never its container. Styling
             // hub_tabs_nav_container stacked capsule outlines on
@@ -459,8 +391,6 @@ public final class GlassBar {
         java.util.List<WeakReference<View>> refs = new ArrayList<>();
         for (View cv : composeViews) refs.add(new WeakReference<>(cv));
         COMPOSE_VIEWS.put(activity, refs);
-        dump.append("composeViews=").append(composeViews.size())
-                .append(" bestScore=").append(bestScore).append('\n');
 
         boolean applied = false;
         int capsuleTop = -1;
@@ -472,47 +402,15 @@ public final class GlassBar {
             int[] loc = new int[2];
             best.getLocationOnScreen(loc);
             capsuleTop = loc[1];
-            dump.append("applied=direct-view class=").append(best.getClass().getName())
-                    .append(" id=").append(idName(best))
-                    .append(" bounds=").append(boundsOf(best)).append('\n');
             applied = true;
             // Only lift FABs on a later pass, once the capsule margins have
             // laid out: an anchored FAB follows the bar by itself and must
             // not be lifted twice.
-            if (wasStyled) liftFabs(activity, all, capsuleTop, dump);
+            if (wasStyled) liftFabs(activity, all, capsuleTop);
         }
 
         if (!applied) {
             removeOverlay(decor);
-            dump.append("applied=none reason=no bottom bar found (graceful no-op)\n");
-            dump.append("== bottom region hierarchy ==\n");
-            for (View v : all) {
-                int[] loc = new int[2];
-                v.getLocationOnScreen(loc);
-                if (loc[1] > rootH * 0.55f && v.getHeight() > 0) {
-                    dump.append(v.getClass().getName())
-                            .append(" id=").append(idName(v))
-                            .append(" desc=").append(String.valueOf(v.getContentDescription()))
-                            .append(" bounds=[").append(loc[0]).append(',').append(loc[1])
-                            .append(',').append(loc[0] + v.getWidth()).append(',')
-                            .append(loc[1] + v.getHeight()).append("]\n");
-                }
-            }
-        }
-
-        if (dumpPatched()) {
-            View sb = STYLED_BAR.get(activity);
-            dump.append("styledBar=").append(sb == null ? "none" : sb.getClass().getName()
-                    + " bounds=" + boundsOf(sb) + " paddingTop=" + sb.getPaddingTop()
-                    + " paddingBottom=" + sb.getPaddingBottom()).append('\n');
-            dump.append("allInboxesPending=").append(allInboxesPending(activity)).append(" attempts=").append(AI_ATTEMPTS.get(activity)).append(" drawerOpen=").append(drawerOpen(all)).append(" realClicks=").append(AI_REAL_CLICKS.get(activity)).append(" listSig=").append(listSignature(all)).append(" cover=").append(AI_COVER.containsKey(activity)).append('\n');
-            dump.append("== scroll geometry log ==\n").append(SCROLL_LOG);
-            String dumpText = dump.toString();
-            if (!dumpText.equals(LAST_DUMP.get(activity))) {
-                LAST_DUMP.put(activity, dumpText);
-                LAST_DUMP_AT.put(activity, System.currentTimeMillis());
-                writeDump(activity, dumpText);
-            }
         }
     }
 
@@ -834,7 +732,7 @@ public final class GlassBar {
     }
 
     private static void scanSemantics(Activity activity, AccessibilityNodeInfo node, int rootH, Rect union,
-                                      Set<String> found, StringBuilder dump, int depth) {
+                                      Set<String> found, int depth) {
         if (node == null || depth > 24) return;
         CharSequence text = node.getText();
         CharSequence desc = node.getContentDescription();
@@ -864,14 +762,12 @@ public final class GlassBar {
                 }
                 if (union.isEmpty()) union.set(bounds);
                 else union.union(bounds);
-                dump.append("semantics label=").append(label)
-                        .append(" bounds=").append(bounds.toShortString()).append('\n');
             }
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
-                scanSemantics(activity, child, rootH, union, found, dump, depth + 1);
+                scanSemantics(activity, child, rootH, union, found, depth + 1);
                 child.recycle();
             }
         }
@@ -1147,8 +1043,7 @@ public final class GlassBar {
     }
 
     /** Keep a floating action button clear above the capsule. */
-    private static void liftFabs(Activity activity, List<View> all, int capsuleTop,
-                                 StringBuilder dump) {
+    private static void liftFabs(Activity activity, List<View> all, int capsuleTop) {
         for (View v : all) {
             if (v.getVisibility() != View.VISIBLE || Boolean.TRUE.equals(LIFTED.get(v))) continue;
             String cls = v.getClass().getName();
@@ -1164,9 +1059,6 @@ public final class GlassBar {
                 int lift = Math.min(bottom - clear, dp(activity, 80));
                 v.setTranslationY(v.getTranslationY() - lift);
                 LIFTED.put(v, Boolean.TRUE);
-                dump.append("fab lifted class=").append(cls)
-                        .append(" id=").append(idName(v))
-                        .append(" by=").append(lift).append('\n');
             }
         }
     }
@@ -1247,14 +1139,10 @@ public final class GlassBar {
             // (mid-hide) sample must never become the anchor.
             if (!saneRest(activity, union, rootW, rootH)) {
                 overlay.setAlpha(0f);
-                logScroll("install rejected insane union=" + union.toShortString());
                 return;
             }
             fixed = makeFixed(activity, union, items, rootW, rootH);
             FIXED.put(activity, fixed);
-            logScroll("fixed anchored left=" + fixed[0] + " right=" + fixed[1]
-                    + " top=" + fixed[2] + " height=" + fixed[3]
-                    + " centerY=" + fixed[8]);
         }
         overlay.setVisibility(View.VISIBLE);
         overlay.setAlpha(Boolean.FALSE.equals(SHOWN.get(activity)) ? 0f : 1f);
@@ -1313,7 +1201,6 @@ public final class GlassBar {
     private static void fadeTo(Activity activity, CapsuleOverlay overlay, boolean show) {
         if (Boolean.valueOf(show).equals(SHOWN.get(activity))) return;
         SHOWN.put(activity, show);
-        logScroll("fade " + (show ? "in" : "out") + " (fixed anchor, no geometry follow)");
         overlay.setVisibility(View.VISIBLE);
         overlay.animate().cancel();
         overlay.animate().alpha(show ? 1f : 0f)
@@ -1333,8 +1220,7 @@ public final class GlassBar {
             try {
                 rootNode = compose.createAccessibilityNodeInfo();
                 if (rootNode != null) {
-                    scanSemantics(activity, rootNode, rootH, union, found,
-                            new StringBuilder(), 0);
+                    scanSemantics(activity, rootNode, rootH, union, found, 0);
                 }
             } catch (Throwable ignored) {
             } finally {
@@ -1360,7 +1246,6 @@ public final class GlassBar {
                 View bar = STYLED_BAR.get(activity);
                 if (bar != null && bar.getBackground() != OUR_BG.get(bar)) {
                     styleBar(activity, bar);
-                    logScroll("styled bar background re-asserted (app had reset it)");
                 }
                 return;
             }
@@ -1375,9 +1260,6 @@ public final class GlassBar {
             Set<String> found = new HashSet<>();
             Rect union = scanUnion(activity, rootH, found);
             boolean sane = found.size() >= 2 && saneRest(activity, union, rootW, rootH);
-            logScroll("track found=" + found + " union=" + union.toShortString()
-                    + " sane=" + sane + " fixedTop=" + (fixed == null ? -1 : fixed[2])
-                    + " shown=" + SHOWN.get(activity));
             if (fixed == null) {
                 if (sane) {
                     installOverlay(activity, decor, union,
@@ -1406,7 +1288,6 @@ public final class GlassBar {
                 // capsule up through the transient instead of blinking
                 // out and back. A real hide still fades immediately
                 // because the labels remain present but translated.
-                logScroll("grace: semantics lost briefly, capsule kept");
             } else {
                 // Bar translating/hidden or semantics stale: fade the
                 // fixed capsule out instead of chasing stale bounds.
@@ -1452,10 +1333,6 @@ public final class GlassBar {
             if (current == null || current != token) return;
             trackBar(activity, true);
             settleRemeasure(activity);
-            if (dumpPatched()) {
-                writeDump(activity, "glass-bar-dump scroll settle (fixed anchor)\n"
-                        + "== scroll geometry log ==\n" + SCROLL_LOG);
-            }
             View decor = activity.getWindow().getDecorView();
             CapsuleOverlay overlay = findOverlay(decor);
             if (overlay == null || overlay.getAlpha() < 0.05f) {
@@ -1476,7 +1353,6 @@ public final class GlassBar {
             Set<String> found = new HashSet<>();
             Rect union = scanUnion(activity, rootH, found);
             if (found.size() < 2 || !saneRest(activity, union, rootW, rootH)) {
-                logScroll("settle remeasure rejected union=" + union.toShortString());
                 return;
             }
             int[] candidate = makeFixed(activity, union, new ArrayList<>(ITEMS),
@@ -1486,7 +1362,6 @@ public final class GlassBar {
                 FIXED.put(activity, candidate);
                 configureFixed(activity, overlay, candidate);
                 fadeTo(activity, overlay, true);
-                logScroll("settle anchored fixed top=" + candidate[2]);
                 return;
             }
             int tol = dp(activity, 3);
@@ -1507,13 +1382,9 @@ public final class GlassBar {
                 PENDING.remove(activity);
                 configureFixed(activity, overlay, candidate);
                 fadeTo(activity, overlay, true);
-                logScroll("settle re-anchored fixed top=" + candidate[2]
-                        + " left=" + candidate[0] + " right=" + candidate[1]);
             } else {
                 PENDING.put(activity, candidate);
                 PENDING_AT.put(activity, now);
-                logScroll("settle candidate pending top=" + candidate[2]
-                        + " (needs agreeing sample)");
                 new Handler(Looper.getMainLooper()).postDelayed(
                         () -> settleRemeasure(activity), 400);
             }
@@ -1697,61 +1568,5 @@ public final class GlassBar {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
-    private static void logScroll(String line) {
-        if (!dumpPatched() || line.equals(lastScrollLine)) return;
-        lastScrollLine = line;
-        SCROLL_LOG.append(System.currentTimeMillis()).append(' ').append(line).append('\n');
-        if (SCROLL_LOG.length() > 60000) SCROLL_LOG.delete(0, SCROLL_LOG.length() - 60000);
-    }
 
-    private static void writeDump(Context context, String text) {
-        // Primary: Downloads via MediaStore (no permission needed on
-        // Android 10+), so the file is visible in the Files/Downloads
-        // app. Local only; nothing leaves the device.
-        if (Build.VERSION.SDK_INT >= 29) {
-            try {
-                Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-                try (Cursor cursor = context.getContentResolver().query(collection,
-                        new String[]{MediaStore.Downloads._ID},
-                        MediaStore.Downloads.DISPLAY_NAME + "=? AND "
-                                + MediaStore.Downloads.RELATIVE_PATH + "=?",
-                        new String[]{DUMP_FILE, Environment.DIRECTORY_DOWNLOADS + "/"},
-                        null)) {
-                    if (cursor != null) {
-                        while (cursor.moveToNext()) {
-                            context.getContentResolver().delete(
-                                    Uri.withAppendedPath(collection,
-                                            String.valueOf(cursor.getLong(0))),
-                                    null, null);
-                        }
-                    }
-                }
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.Downloads.DISPLAY_NAME, DUMP_FILE);
-                values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
-                values.put(MediaStore.Downloads.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS);
-                Uri uri = context.getContentResolver().insert(collection, values);
-                if (uri != null) {
-                    try (OutputStream out = context.getContentResolver()
-                            .openOutputStream(uri, "wt")) {
-                        if (out != null) {
-                            out.write(text.getBytes(StandardCharsets.UTF_8));
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        // Fallback copy in app external files.
-        try {
-            File dir = context.getExternalFilesDir(null);
-            if (dir == null) dir = context.getFilesDir();
-            File file = new File(dir, DUMP_FILE);
-            try (FileWriter writer = new FileWriter(file, false)) {
-                writer.write(text);
-            }
-        } catch (Throwable ignored) {
-        }
-    }
 }
