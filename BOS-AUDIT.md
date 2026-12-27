@@ -169,3 +169,15 @@ translucent pill a little denser than the bottom capsule (alpha
 218/208 day, 224/214 night), day and night. Bottom capsule untouched.
 Maps night icon unchanged from 1.0.67. No new hosts, permissions,
 trackers or data collection. Not device-tested.
+
+## v2.10.72 (BOS 1.0.68) — Maps night icon single-layer
+Device verdicts 1.0.64-1.0.67: inner gradient square with black frame
+unchanged through opaque-foreground and transparent-pin-over-gradient
+adaptive designs; adaptive path is dead on ColorOS launcher for Maps.
+Night icon fully replaced: single-layer HQ PNG (gradient+pin baked to
+every edge, pin centre gradient, supersampling 4x) referenced as a
+bitmap drawable in night anydpi, legacy night PNGs same image. No
+adaptive layers to shrink, no monochrome. Day untouched. Glass
+controls fix from v2.10.71 included. Not device-tested; if the square
+still shows after re-patch, it is launcher icon cache (clear launcher
+data / re-add icon).

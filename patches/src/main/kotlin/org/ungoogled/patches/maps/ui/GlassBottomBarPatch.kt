@@ -150,7 +150,7 @@ private fun bosNightPin(src: Png, canvas: Int, insetX: Double, insetY: Double): 
     // a gradient square inside a black frame. Here near-white (baked
     // square + pin centre) fades to transparent, pin colours stay,
     // supersampled 2x for smooth HQ edges, original inset scale.
-    val up = bosResize(src, src.width * 2, src.height * 2)
+    val up = bosResize(src, src.width * 4, src.height * 4)
     val px = up.argb.copyOf()
     for (i in px.indices) {
         val c = px[i]
@@ -313,10 +313,16 @@ val mapsdayNightIconPatch = resourcePatch(
                                     parentFile.mkdirs()
                                     writeBytes(pin.encodeRgba())
                                 }
-                                // Legacy icon PNG, gradient to the edges.
+                                // Single-layer full icon PNG, gradient+pin
+                                // to every edge (legacy + bitmap source).
+                                val full = bosNightLegacy(pin, size)
                                 java.io.File(res, "$type-night-$density/$name.png").apply {
                                     parentFile.mkdirs()
-                                    writeBytes(bosNightLegacy(pin, size).encodeRgba())
+                                    writeBytes(full.encodeRgba())
+                                }
+                                java.io.File(res, "drawable-night-$density/bos_maps_icon_night.png").apply {
+                                    parentFile.mkdirs()
+                                    writeBytes(full.encodeRgba())
                                 }
                             }
                             foreground =
@@ -332,14 +338,27 @@ val mapsdayNightIconPatch = resourcePatch(
                     // full-bleed PNG background still fills the mask.
                 }
                 val nightDir = if (type == "mipmap") "mipmap-night-anydpi" else "drawable-night-anydpi"
-                // No monochrome layer at night: a themed-icon launcher
-                // must not replace the coloured pin on gradient.
-                val nightIcon =
+                // Single-layer night icon, NOT adaptive-icon: device
+                // verdicts 1.0.64-1.0.67 show ColorOS keeps an inner
+                // gradient square with a black frame whatever the
+                // adaptive layers are (opaque foreground canvas, then
+                // transparent pin over gradient background - square
+                // unchanged). Adaptive path is dead on this launcher,
+                // so the night icon is one whole HQ PNG, gradient+pin
+                // baked to every edge, referenced as a bitmap. No
+                // layers for the launcher to shrink, no monochrome.
+                val nightIcon = if (hq) {
+                    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+                        "<bitmap xmlns:android=\"http://schemas.android.com/apk/res/android\" " +
+                        "android:src=\"@drawable/bos_maps_icon_night\" " +
+                        "android:gravity=\"fill\" />\n"
+                } else {
                     "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                         "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n" +
                         "    <background android:drawable=\"@drawable/bos_icon_background_night\" />\n" +
                         "    " + foreground + "\n" +
                         "</adaptive-icon>\n"
+                }
                 java.io.File(res, "$nightDir/$name.xml").apply {
                     parentFile.mkdirs()
                     writeText(nightIcon)
