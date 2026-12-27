@@ -1,7 +1,7 @@
 {
   "created_at": "2026-12-27T12:00:00",
-  "description": "BOS fork v2.10.65 - upstream bearinmindcat v2.10.8 merged (Maps hide-Contribute/Home chip/current locality/keep-traffic switches default off, Drive with Waze switch default off in BOS, Gmail Open to All inboxes patch default off in BOS, shared-list link import restricted to Google Maps hosts). Samsung Keys Cafe stays out of the BOS bundle. Gmail/Maps capsules and Maps bar untouched, WhatsApp button opt-in. Code re-audited, trackers removed, no data collected. Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.65/patches-2.10.65.mpp",
+  "description": "BOS fork v2.10.66 - upstream bearinmindcat v2.10.8 merged (Maps hide-Contribute/Home chip/current locality/keep-traffic switches default off, Drive with Waze patch and switch default off in BOS, Gmail Open to All inboxes patch default off in BOS, shared-list link import restricted to Google Maps hosts). Samsung Keys Cafe stays out of the BOS bundle. Gmail/Maps capsules and Maps bar untouched, WhatsApp button opt-in. Code re-audited, trackers removed, no data collected. Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.66/patches-2.10.66.mpp",
   "signature_download_url": "",
-  "version": "2.10.65"
+  "version": "2.10.66"
 }
