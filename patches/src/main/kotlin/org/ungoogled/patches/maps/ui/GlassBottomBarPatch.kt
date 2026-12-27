@@ -4,7 +4,6 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
-import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
@@ -202,11 +201,11 @@ private fun bosNightLegacy(pin: Png, canvas: Int): Png {
  * BOS day/night launcher icon: original pin at original size, white by
  * day, Brave/Phone dark gradient by night filling the whole icon to
  * the mask edges and through the pin centre. Day resources untouched.
- * New resources go through resourceFile (Brave/YouTube-proven on
- * Bos's ColorOS): plain File writes into the decoded res tree are
- * NOT compiled into the APK, which is why the night icon stayed a
- * stock square on a black plate through 1.0.64-1.0.70 while Brave
- * and YouTube, using resourceFile, filled the mask.
+ * Bear patcher 2.0 has no resourceFile (CI failure v2.10.75-77,
+ * Brave fork is on patcher 2.3): night resources are decoded-tree
+ * writes, foreground bos_maps_pin_night without inset, legacy icon
+ * baked with Brave gradient inserts around and inside the pin so
+ * the whole canvas is one continuous gradient, no black gaps.
  * night qualifier before density/version (mipmap-night-anydpi-v26),
  * foreground layer copied verbatim (insets included), no monochrome
  * layer at night, no legacy PNG shadowing the adaptive icon.
@@ -246,7 +245,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 "    <gradient android:type=\"linear\" android:angle=\"270\" " +
                 "android:startColor=\"#ff383838\" android:centerColor=\"#ff262626\" " +
                 "android:centerY=\"0.5\" android:endColor=\"#ff141414\" />\n</shape>\n"
-            resourceFile("res/drawable-night/bos_icon_background_night.xml").apply {
+            java.io.File(res, "drawable-night/bos_icon_background_night.xml").apply {
                 parentFile.mkdirs()
                 writeText(gradientXml)
             }
@@ -325,7 +324,7 @@ val mapsdayNightIconPatch = resourcePatch(
                     nightDirs.add(parts.joinToString("-"))
                 }
                 for (nightDir in nightDirs) {
-                    resourceFile("res/$nightDir/$name.xml").apply {
+                    java.io.File(res, "$nightDir/$name.xml").apply {
                         parentFile.mkdirs()
                         writeText(nightIcon)
                     }
@@ -348,7 +347,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 done++
             }
             if (done == 0) {
-                resourceFile("res/drawable-night/bos_icon_background_night.xml").delete()
+                java.io.File(res, "drawable-night/bos_icon_background_night.xml").delete()
             }
         }
     }
