@@ -476,8 +476,9 @@ public final class GlassBar {
         // Side buttons are rounded squares in stock Maps, not pills.
         if (t.getWidth() > 0 && t.getWidth() < dp(activity, 96)) r = t.getWidth() * 0.30f;
         bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
-        bg.setStroke(Math.max(1, dp(activity, 1)),
-                night ? Color.argb(80, 255, 255, 255) : Color.argb(130, 80, 95, 120));
+        // No stroke/outline and no backing tray (device verdict
+        // 2026-12-27 on 1.0.67): the surface itself is one whole
+        // translucent pill, nothing drawn around it.
         return bg;
     }
 
@@ -496,12 +497,38 @@ public final class GlassBar {
                     t.getClass().getMethod("setCardBackgroundColor", int.class)
                             .invoke(t, Color.TRANSPARENT);
                 } catch (Throwable ignored) { }
+                try {
+                    t.getClass().getMethod("setStrokeWidth", int.class).invoke(t, 0);
+                } catch (Throwable ignored) { }
+                try {
+                    t.getClass().getMethod("setCardElevation", float.class).invoke(t, 0f);
+                } catch (Throwable ignored) { }
             }
             if (cls.contains("FloatingActionButton")) {
                 try {
                     t.getClass().getMethod("setBackgroundTintList",
                             android.content.res.ColorStateList.class).invoke(t, (Object) null);
                 } catch (Throwable ignored) { }
+                try {
+                    t.getClass().getMethod("setCompatElevation", float.class).invoke(t, 0f);
+                } catch (Throwable ignored) { }
+            }
+            t.setElevation(0f);
+            // Inner containers that fill the surface must not stay opaque
+            // white/dark inside the translucent pill (that inner card on
+            // a glass tray is exactly what 1.0.67 showed). Clear only
+            // filling ViewGroup backgrounds; icons/text untouched.
+            if (t instanceof ViewGroup) {
+                List<View> inner = new ArrayList<>();
+                collect(t, inner, 0);
+                for (View child : inner) {
+                    if (child == t || !(child instanceof ViewGroup)) continue;
+                    if (child.getBackground() != null
+                            && child.getWidth() >= t.getWidth() * 0.9f
+                            && child.getHeight() >= t.getHeight() * 0.9f) {
+                        child.setBackgroundColor(Color.TRANSPARENT);
+                    }
+                }
             }
             GradientDrawable bg = controlBg(activity, t, directions);
             t.setBackground(bg);
@@ -554,40 +581,76 @@ public final class GlassBar {
             if (!search && !chip && !side && !location && !directions) continue;
             View target = v;
             if (search) {
-                // Climb to the wide pill surface itself (the TextView /
-                // inner field is not the opaque surface Бос sees).
+                // The search pill ITSELF, whole and translucent. Stop at
+                // the FIRST wide surface with its own background/card;
+                // never keep climbing to the taller container around it.
+                // 1.0.67 climbed to that container and painted a glass
+                // tray behind the still-opaque inner pill (device
+                // screenshots 2026-12-27) - exactly what Bos rejected.
                 View cur = v;
-                for (int i = 0; i < 4 && cur.getParent() instanceof View; i++) {
+                target = null;
+                for (int i = 0; i < 5; i++) {
+                    boolean surface = cur.getBackground() != null
+                            || cur.getClass().getName().contains("MaterialCardView");
+                    if (surface && cur.getWidth() > rootW / 2
+                            && cur.getHeight() >= dp(activity, 36)
+                            && cur.getHeight() <= dp(activity, 62)) {
+                        target = cur;
+                        break;
+                    }
+                    if (!(cur.getParent() instanceof View)) break;
                     View parent = (View) cur.getParent();
-                    if (parent.getWidth() > rootW / 2
-                            && parent.getHeight() >= dp(activity, 40)
-                            && parent.getHeight() <= dp(activity, 80)) {
-                        target = parent;
-                        cur = parent;
-                    } else break;
-                }
-                if (target.getWidth() <= rootW / 2) continue;
-            } else if (chip && !v.isClickable() && v.getParent() instanceof View) {
-                View parent = (View) v.getParent();
-                if (parent.getHeight() >= dp(activity, 32)
-                        && parent.getHeight() <= dp(activity, 56)
-                        && parent.getWidth() <= w + dp(activity, 96)
-                        && parent.getBackground() != null) target = parent;
-            } else if ((side || location || directions) && v.getParent() instanceof View) {
-                // Prefer the button-sized surface with a background/card.
-                View cur = v;
-                for (int i = 0; i < 3 && cur.getParent() instanceof View; i++) {
-                    if (cur.getBackground() != null
-                            || cur.getClass().getName().contains("MaterialCardView")
-                            || cur.getClass().getName().contains("FloatingActionButton")) break;
-                    View parent = (View) cur.getParent();
-                    if (parent.getWidth() > dp(activity, 96)
-                            || parent.getHeight() > dp(activity, 96)) break;
+                    if (parent.getHeight() > dp(activity, 62)) break;
                     cur = parent;
                 }
-                target = cur;
+                if (target == null) continue;
+            } else if (chip) {
+                // Chip itself only, never the row/tray holding all chips.
+                View cur = v;
+                target = null;
+                for (int i = 0; i < 3; i++) {
+                    boolean surface = cur.getBackground() != null
+                            || cur.getClass().getName().contains("MaterialCardView")
+                            || cur.isClickable();
+                    if (surface && cur.getHeight() >= dp(activity, 28)
+                            && cur.getHeight() <= dp(activity, 52)
+                            && cur.getWidth() <= w + dp(activity, 72)
+                            && cur.getWidth() <= rootW / 2) {
+                        target = cur;
+                        break;
+                    }
+                    if (!(cur.getParent() instanceof View)) break;
+                    View parent = (View) cur.getParent();
+                    if (parent.getWidth() > w + dp(activity, 72)
+                            || parent.getHeight() > dp(activity, 52)) break;
+                    cur = parent;
+                }
+                if (target == null) continue;
+            } else if (side || location || directions) {
+                // Button itself only, no backing around it: stop at the
+                // first button-sized surface, never a larger container.
+                View cur = v;
+                target = null;
+                for (int i = 0; i < 3; i++) {
+                    boolean surface = cur.getBackground() != null
+                            || cur.getClass().getName().contains("MaterialCardView")
+                            || cur.getClass().getName().contains("FloatingActionButton");
+                    if (surface && cur.getWidth() >= dp(activity, 36)
+                            && cur.getWidth() <= dp(activity, 80)
+                            && cur.getHeight() >= dp(activity, 36)
+                            && cur.getHeight() <= dp(activity, 80)) {
+                        target = cur;
+                        break;
+                    }
+                    if (!(cur.getParent() instanceof View)) break;
+                    View parent = (View) cur.getParent();
+                    if (parent.getWidth() > dp(activity, 80)
+                            || parent.getHeight() > dp(activity, 80)) break;
+                    cur = parent;
+                }
+                if (target == null) continue;
             }
-            boolean pill = search || location || directions;
+            boolean pill = search || chip || side || location || directions;
             if (!pill && target.getBackground() == null) continue;
             if (!targets.contains(target)) {
                 targets.add(target);

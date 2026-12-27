@@ -155,3 +155,17 @@ Device verdict on 1.0.65 (screenshots + dumps day/night): night icon still a gra
 - Search pill, location/compass button, directions button: same matte-glass design as bottom capsule, a little denser (alpha 218/208 day, 224/214 night vs capsule 195/185, 205/195), directions keeps teal tint. MaterialCardView/FAB tint cleared by reflection so translucency actually shows. Chips/layers unchanged alpha-only. True backdrop blur has no platform API inside another app's view tree; matte look is translucent gradient + hairline stroke, honestly not blur.
 - Night nav: stale translationX/Y cleared on bar and full-width parents, parent left/right margins cleared, capsule centres as in day.
 No new hosts, permissions, trackers or data collection. Not device-tested.
+
+## v2.10.71 (BOS 1.0.68) — Maps glass controls: no outline/backing, whole surfaces
+Device verdict on BOS 1.0.67: YouTube night icon approved; Maps glass
+controls rejected - a glass outline/backing tray was drawn around the
+search bar and buttons, inner pill stayed opaque. Fix: search target
+stops at the first wide surface itself (never climbs to the taller
+container), chips (Parks/Restaurants/Groceries) and location/directions
+buttons target only themselves, control gradient has no stroke,
+MaterialCardView stroke/elevation and FAB elevation cleared, filling
+inner container backgrounds cleared so the surface is one whole
+translucent pill a little denser than the bottom capsule (alpha
+218/208 day, 224/214 night), day and night. Bottom capsule untouched.
+Maps night icon unchanged from 1.0.67. No new hosts, permissions,
+trackers or data collection. Not device-tested.

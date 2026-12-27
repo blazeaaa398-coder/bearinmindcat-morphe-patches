@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-27T17:40:00",
-  "description": "BOS fork v2.10.70 - Maps night icon: transparent HQ pin over Brave/Phone gradient background filling the whole mask (no black frame/square, legacy night PNG gradient to edges, day untouched). Wide search pill, location/compass and green directions buttons: same matte-glass design as the bottom capsule, a little denser and translucent in day and night; chips unchanged. Night navigation capsule re-centred (stale offset cleared). True backdrop blur is not available inside another app's view tree, matte look is translucent gradient plus hairline stroke. Code re-audited, trackers removed, no data collected. Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.70/patches-2.10.70.mpp",
-  "signature_download_url": "",
-  "version": "2.10.70"
+ "created_at": "2026-12-27T18:40:00",
+ "description": "BOS fork v2.10.71 - Maps glass controls fixed: no glass outline or backing tray around search bar, Parks/Restaurants/Groceries chips, location and directions buttons; each surface itself is one whole translucent pill a little denser than the bottom capsule, day and night. Bottom capsule and Maps night icon unchanged. Code re-audited, trackers removed, no data collected. Not device-tested.",
+ "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.71/patches-2.10.71.mpp",
+ "signature_download_url": "",
+ "version": "2.10.71"
 }
