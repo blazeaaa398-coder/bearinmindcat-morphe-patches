@@ -4,7 +4,6 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
-import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
@@ -257,7 +256,7 @@ val mapsdayNightIconPatch = resourcePatch(
             // guaranteed to be compiled in. Background is the gradient
             // shape XML only: a same-name PNG in density folders can
             // shadow/conflict with it during resource resolution.
-            resourceFile("res/drawable-night/bos_icon_background_night.xml").apply {
+            java.io.File(res, "drawable-night/bos_icon_background_night.xml").apply {
                 parentFile.mkdirs()
                 writeText(gradientXml)
             }
@@ -310,16 +309,12 @@ val mapsdayNightIconPatch = resourcePatch(
                         if (best != null) {
                             for ((density, size) in densities) {
                                 val pin = bosNightPin(best, size, insetX, insetY)
-                                resourceFile(
-                                    "res/drawable-night-$density/bos_maps_pin_night.png",
-                                ).apply {
+                                java.io.File(res, "drawable-night-$density/bos_maps_pin_night.png").apply {
                                     parentFile.mkdirs()
                                     writeBytes(pin.encodeRgba())
                                 }
                                 // Legacy icon PNG, gradient to the edges.
-                                resourceFile(
-                                    "res/$type-night-$density/$name.png",
-                                ).apply {
+                                java.io.File(res, "$type-night-$density/$name.png").apply {
                                     parentFile.mkdirs()
                                     writeBytes(bosNightLegacy(pin, size).encodeRgba())
                                 }
@@ -345,7 +340,7 @@ val mapsdayNightIconPatch = resourcePatch(
                         "    <background android:drawable=\"@drawable/bos_icon_background_night\" />\n" +
                         "    " + foreground + "\n" +
                         "</adaptive-icon>\n"
-                resourceFile("res/$nightDir/$name.xml").apply {
+                java.io.File(res, "$nightDir/$name.xml").apply {
                     parentFile.mkdirs()
                     writeText(nightIcon)
                 }
@@ -353,7 +348,7 @@ val mapsdayNightIconPatch = resourcePatch(
                     if (!dir.name.contains("anydpi")) continue
                     val combo = type + "-night-" + dir.name.removePrefix("$type-")
                     if (combo == nightDir) continue
-                    resourceFile("res/$combo/$name.xml").apply {
+                    java.io.File(res, "$combo/$name.xml").apply {
                         parentFile.mkdirs()
                         writeText(nightIcon)
                     }
@@ -364,7 +359,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 if (bgRef != null) {
                     val bgType = bgRef.groupValues[1]
                     val bgName = bgRef.groupValues[2]
-                    resourceFile("res/$bgType-night/$bgName.xml").apply {
+                    java.io.File(res, "$bgType-night/$bgName.xml").apply {
                         parentFile.mkdirs()
                         writeText(gradientXml)
                     }
@@ -372,7 +367,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 done++
             }
             if (done == 0) {
-                resourceFile("res/drawable-night/bos_icon_background_night.xml").delete()
+                java.io.File(res, "drawable-night/bos_icon_background_night.xml").delete()
             }
         }
     }
