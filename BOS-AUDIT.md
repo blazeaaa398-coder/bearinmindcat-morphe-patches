@@ -1,5 +1,20 @@
 # BOS fork audit
 
+## v2.10.73 (2026-12-27) — Maps chips/side buttons glass, night icon Brave method
+
+Device verdict on BOS 1.0.68: search glass right; Parks/Restaurants/
+Groceries chips and location/directions buttons opaque; night pin
+much smaller. Chip detection required 28dp label height (chip label
+~20dp) so chips never matched; fixed detection/climb, Chip/
+MaterialButton/tint clearing, same-size parent backing cleared,
+right-edge geometry fallback for layers/location/directions, alpha
+just denser than bottom capsule, directions teal toned. Search and
+bottom capsule untouched. Night icon: adaptive mipmap-night-anydpi-v26
+via resourceFile, gradient background, stock pin foreground verbatim
+original scale white-to-transparent, no monochrome, no legacy/bitmap
+PNG (padded square + shrunken pin in 1.0.64-1.0.68). No new hosts,
+permissions, trackers or data collection. Not device-tested.
+
 ## v2.10.48 (2026-12-24) — ColorOS Calendar telemetry hand-off fix
 Device run of bundle 1.0.30 failed in `Remove trackers and network access`:
 `OplusTrack's ProxyRecorder.addTrackEvent not found`. Dex inspection of stock

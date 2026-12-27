@@ -457,17 +457,27 @@ public final class GlassBar {
      *  one family with the capsule but stay readable: capsule alphas
      *  195/185 day, 205/195 night; controls 218/208 day, 224/214 night.
      *  Directions keeps its teal tint at the same density. */
-    private static GradientDrawable controlBg(Activity activity, View t, boolean directions) {
+    private static GradientDrawable controlBg(Activity activity, View t, boolean directions,
+                                              boolean search) {
         boolean night = isNight(activity);
         int[] colors;
+        // Search pill: device-approved 1.0.68 exactly, do not touch.
+        // Chips/location/directions read opaque at the same alpha on
+        // device (small solid surfaces, bright cyan directions), so
+        // they sit just denser than the bottom capsule (205/195 night,
+        // 195/185 day) and clearly more translucent than search.
         if (directions) {
             colors = night
-                    ? new int[]{Color.argb(224, 96, 196, 214), Color.argb(214, 72, 170, 196)}
-                    : new int[]{Color.argb(218, 0, 112, 118), Color.argb(208, 0, 96, 104)};
-        } else {
+                    ? new int[]{Color.argb(208, 38, 150, 165), Color.argb(198, 24, 128, 145)}
+                    : new int[]{Color.argb(200, 0, 112, 118), Color.argb(190, 0, 96, 104)};
+        } else if (search) {
             colors = night
                     ? new int[]{Color.argb(224, 58, 60, 72), Color.argb(214, 46, 48, 60)}
                     : new int[]{Color.argb(218, 238, 242, 248), Color.argb(208, 222, 230, 240)};
+        } else {
+            colors = night
+                    ? new int[]{Color.argb(208, 58, 60, 72), Color.argb(198, 46, 48, 60)}
+                    : new int[]{Color.argb(200, 238, 242, 248), Color.argb(190, 222, 230, 240)};
         }
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM, colors);
@@ -482,7 +492,8 @@ public final class GlassBar {
         return bg;
     }
 
-    private static void applyControlBg(Activity activity, View t, boolean directions) {
+    private static void applyControlBg(Activity activity, View t, boolean directions,
+                                       boolean search) {
         boolean night = isNight(activity);
         if (ALPHA_BG.get(t) != null && t.getBackground() == ALPHA_BG.get(t)
                 && Boolean.valueOf(night).equals(CTRL_NIGHT.get(t))) return;
@@ -513,6 +524,37 @@ public final class GlassBar {
                     t.getClass().getMethod("setCompatElevation", float.class).invoke(t, 0f);
                 } catch (Throwable ignored) { }
             }
+            // Chip / MaterialButton / generic tint: these draw their own
+            // opaque fill over the View background (chips stayed solid
+            // dark on device while search, a card, went translucent).
+            try { t.setBackgroundTintList(null); } catch (Throwable ignored) { }
+            if (cls.contains("Chip")) {
+                try {
+                    t.getClass().getMethod("setChipBackgroundColor",
+                            android.content.res.ColorStateList.class)
+                            .invoke(t, (Object) null);
+                } catch (Throwable ignored) { }
+                try {
+                    t.getClass().getMethod("setChipStrokeWidth", float.class).invoke(t, 0f);
+                } catch (Throwable ignored) { }
+                try {
+                    t.getClass().getMethod("setChipElevation", float.class).invoke(t, 0f);
+                } catch (Throwable ignored) { }
+            }
+            if (cls.contains("MaterialButton")) {
+                try {
+                    t.getClass().getMethod("setStrokeWidth", int.class).invoke(t, 0);
+                } catch (Throwable ignored) { }
+            }
+            // A same-size parent backing (tray) must not stay opaque
+            // around the translucent surface: clear only, never draw.
+            View par = t.getParent() instanceof View ? (View) t.getParent() : null;
+            if (par != null && par.getBackground() != null
+                    && par.getWidth() <= t.getWidth() + dp(activity, 16)
+                    && par.getHeight() <= t.getHeight() + dp(activity, 16)) {
+                par.setBackgroundColor(Color.TRANSPARENT);
+                try { par.setBackgroundTintList(null); } catch (Throwable ignored) { }
+            }
             t.setElevation(0f);
             // Inner containers that fill the surface must not stay opaque
             // white/dark inside the translucent pill (that inner card on
@@ -530,7 +572,7 @@ public final class GlassBar {
                     }
                 }
             }
-            GradientDrawable bg = controlBg(activity, t, directions);
+            GradientDrawable bg = controlBg(activity, t, directions, search);
             t.setBackground(bg);
             t.setClipToOutline(true);
             ALPHA_BG.put(t, bg);
@@ -548,6 +590,7 @@ public final class GlassBar {
         List<Integer> alphas = new ArrayList<>();
         List<Boolean> pillDesign = new ArrayList<>();
         List<Boolean> dirFlags = new ArrayList<>();
+        List<Boolean> searchFlags = new ArrayList<>();
         for (View v : all) {
             if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0) continue;
             String id = idName(v).toLowerCase(Locale.ROOT);
@@ -564,7 +607,10 @@ public final class GlassBar {
                     && w > rootW / 3);
             boolean chip = false;
             for (String word : chipWords) if (text.equals(word)) chip = true;
-            chip = chip && loc[1] < rootH / 3 && h >= dp(activity, 28)
+            // Chip label TextView is only ~20dp tall; requiring 28dp
+            // here meant Parks/Restaurants/Groceries never matched on
+            // device (1.0.68 screenshot: chips solid, search glass).
+            chip = chip && loc[1] < rootH / 3 && h >= dp(activity, 14)
                     && h <= dp(activity, 56) && w <= rootW / 2;
             boolean location = (id.contains("mylocation") || id.contains("location_fab")
                     || id.contains("compass") || desc.contains("re-center")
@@ -578,6 +624,25 @@ public final class GlassBar {
                     || desc.contains("directions"))
                     && loc[1] > rootH / 2 && w >= dp(activity, 44) && w <= dp(activity, 88)
                     && h >= dp(activity, 44) && h <= dp(activity, 88);
+            // Right-edge square-button fallback (layers / location /
+            // directions): ids and descriptions vary by Maps version,
+            // geometry does not. Clickable, button-sized, flush to the
+            // right edge, below the search row and above the capsule.
+            // The lowest such button in the lower half is directions
+            // (teal), the rest are neutral glass. Profile avatar sits
+            // in the search row (excluded by y), bottom capsule is
+            // wide (excluded by size).
+            boolean rightBtn = v.isClickable()
+                    && w >= dp(activity, 40) && w <= dp(activity, 76)
+                    && h >= dp(activity, 40) && h <= dp(activity, 76)
+                    && loc[0] + w > rootW - dp(activity, 28)
+                    && loc[1] > rootH / 6 && loc[1] < rootH - dp(activity, 110);
+            if (rightBtn && !location && !side) {
+                // Device geometry: location ~78% height, directions ~86%.
+                if (loc[1] > rootH * 0.82f) directions = true;
+                else if (loc[1] > rootH / 2) location = true;
+                else side = true;
+            }
             if (!search && !chip && !side && !location && !directions) continue;
             View target = v;
             if (search) {
@@ -608,21 +673,22 @@ public final class GlassBar {
                 // Chip itself only, never the row/tray holding all chips.
                 View cur = v;
                 target = null;
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < 5; i++) {
                     boolean surface = cur.getBackground() != null
                             || cur.getClass().getName().contains("MaterialCardView")
+                            || cur.getClass().getName().contains("Chip")
                             || cur.isClickable();
-                    if (surface && cur.getHeight() >= dp(activity, 28)
-                            && cur.getHeight() <= dp(activity, 52)
-                            && cur.getWidth() <= w + dp(activity, 72)
+                    if (surface && cur.getHeight() >= dp(activity, 32)
+                            && cur.getHeight() <= dp(activity, 56)
+                            && cur.getWidth() <= w + dp(activity, 96)
                             && cur.getWidth() <= rootW / 2) {
                         target = cur;
                         break;
                     }
                     if (!(cur.getParent() instanceof View)) break;
                     View parent = (View) cur.getParent();
-                    if (parent.getWidth() > w + dp(activity, 72)
-                            || parent.getHeight() > dp(activity, 52)) break;
+                    if (parent.getWidth() > w + dp(activity, 96)
+                            || parent.getHeight() > dp(activity, 56)) break;
                     cur = parent;
                 }
                 if (target == null) continue;
@@ -631,10 +697,11 @@ public final class GlassBar {
                 // first button-sized surface, never a larger container.
                 View cur = v;
                 target = null;
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < 4; i++) {
                     boolean surface = cur.getBackground() != null
                             || cur.getClass().getName().contains("MaterialCardView")
-                            || cur.getClass().getName().contains("FloatingActionButton");
+                            || cur.getClass().getName().contains("FloatingActionButton")
+                            || cur.isClickable();
                     if (surface && cur.getWidth() >= dp(activity, 36)
                             && cur.getWidth() <= dp(activity, 80)
                             && cur.getHeight() >= dp(activity, 36)
@@ -657,6 +724,7 @@ public final class GlassBar {
                 alphas.add(212);
                 pillDesign.add(pill);
                 dirFlags.add(directions);
+                searchFlags.add(search);
             }
         }
         for (int i = 0; i < targets.size(); i++) {
@@ -673,7 +741,7 @@ public final class GlassBar {
             }
             if (nested) continue;
             if (pillDesign.get(i)) {
-                applyControlBg(activity, t, dirFlags.get(i));
+                applyControlBg(activity, t, dirFlags.get(i), searchFlags.get(i));
                 continue;
             }
             // Chips/layers: unchanged alpha-only behaviour from 1.0.65.
