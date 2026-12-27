@@ -573,6 +573,13 @@ public final class GlassBar {
     private static void paintSurface(Activity activity, View t, boolean directions,
                                      boolean search) {
         clearSurfaceTints(t);
+        // Dump16 proof: clearSurfaceTints set a TRANSPARENT
+        // backgroundTintList, which then tinted our own gradient
+        // invisible - search inner GradientDrawable ours=true yet no
+        // surface on device, text floating. Reset tint to null (no
+        // tint) before setting our background; card/chip/FAB fills
+        // are cleared separately in clearSurfaceTints.
+        try { t.setBackgroundTintList(null); } catch (Throwable ignored) { }
         GradientDrawable bg = controlBg(activity, t, directions, search);
         t.setBackground(bg);
         t.setClipToOutline(true);
@@ -580,9 +587,96 @@ public final class GlassBar {
         CTRL_NIGHT.put(t, isNight(activity));
     }
 
+    /** Translucent fill colour matching controlBg, for surfaces whose
+     *  own fill property is the real surface (Chip chipBackgroundColor,
+     *  CardView cardBackgroundColor): replacing their background
+     *  drawable is undone by Maps rebind/state refresh (dump16: chips
+     *  back to stock RippleDrawable ours=false, opaque). Setting the
+     *  fill colour itself, and re-checking it every pass, survives. */
+    private static int controlColor(Activity activity, boolean directions, boolean search) {
+        boolean night = isNight(activity);
+        if (directions) return night ? Color.argb(193, 31, 139, 155)
+                : Color.argb(187, 0, 104, 112);
+        if (search) return night ? Color.argb(219, 52, 54, 66)
+                : Color.argb(213, 230, 236, 244);
+        return night ? Color.argb(195, 52, 54, 66)
+                : Color.argb(189, 230, 236, 244);
+    }
+
+    private static boolean paintFillSurface(Activity activity, View t,
+                                            boolean directions, boolean search) {
+        String cls = t.getClass().getName();
+        int color = controlColor(activity, directions, search);
+        try {
+            if (cls.contains("Chip")) {
+                Object cur = t.getClass().getMethod("getChipBackgroundColor").invoke(t);
+                int curColor = cur == null ? 0
+                        : ((android.content.res.ColorStateList) cur).getDefaultColor();
+                if (curColor == color
+                        && Boolean.valueOf(isNight(activity)).equals(CTRL_NIGHT.get(t))) {
+                    return true;
+                }
+                t.getClass().getMethod("setChipBackgroundColor",
+                        android.content.res.ColorStateList.class)
+                        .invoke(t, android.content.res.ColorStateList.valueOf(color));
+                try { t.getClass().getMethod("setChipStrokeWidth", float.class)
+                        .invoke(t, 0f); } catch (Throwable ignored) { }
+                try { t.getClass().getMethod("setChipElevation", float.class)
+                        .invoke(t, 0f); } catch (Throwable ignored) { }
+                try { t.setBackgroundTintList(null); } catch (Throwable ignored) { }
+                try { t.setElevation(0f); } catch (Throwable ignored) { }
+                ALPHA_BG.put(t, t.getBackground());
+                CTRL_NIGHT.put(t, isNight(activity));
+                return true;
+            }
+            if (cls.contains("CardView")) {
+                // Search pill as approved in 1.0.68: the CardView itself
+                // is the whole translucent surface. Clear inner large
+                // backgrounds (1.0.70 painted an inner frame and the
+                // pill vanished), set card fill translucent.
+                Object cur = t.getClass().getMethod("getCardBackgroundColor").invoke(t);
+                int curColor = cur == null ? 0
+                        : ((android.content.res.ColorStateList) cur).getDefaultColor();
+                if (curColor == color
+                        && Boolean.valueOf(isNight(activity)).equals(CTRL_NIGHT.get(t))) {
+                    return true;
+                }
+                List<View> inner = new ArrayList<>();
+                if (t instanceof ViewGroup) collect(t, inner, 0);
+                for (View child : inner) {
+                    if (child == t) continue;
+                    if (child.getWidth() >= t.getWidth() * 0.5f
+                            && child.getHeight() >= t.getHeight() * 0.5f
+                            && child.getBackground() != null) {
+                        child.setBackgroundColor(Color.TRANSPARENT);
+                        try { child.setBackgroundTintList(null); }
+                        catch (Throwable ignored) { }
+                    }
+                }
+                try { t.setBackgroundTintList(null); } catch (Throwable ignored) { }
+                t.getClass().getMethod("setCardBackgroundColor",
+                        android.content.res.ColorStateList.class)
+                        .invoke(t, android.content.res.ColorStateList.valueOf(color));
+                try { t.getClass().getMethod("setStrokeWidth", int.class)
+                        .invoke(t, 0); } catch (Throwable ignored) { }
+                try { t.getClass().getMethod("setCardElevation", float.class)
+                        .invoke(t, 0f); } catch (Throwable ignored) { }
+                try { t.setElevation(0f); } catch (Throwable ignored) { }
+                ALPHA_BG.put(t, t.getBackground());
+                CTRL_NIGHT.put(t, isNight(activity));
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     private static void applyControlBg(Activity activity, View t, boolean directions,
                                        boolean search) {
         boolean night = isNight(activity);
+        // Chip/CardView fill surfaces first: re-checked every pass, so a
+        // Maps rebind restoring stock fill is repainted within 800ms.
+        if (paintFillSurface(activity, t, directions, search)) return;
         if (ALPHA_BG.get(t) != null && t.getBackground() == ALPHA_BG.get(t)
                 && Boolean.valueOf(night).equals(CTRL_NIGHT.get(t))) return;
         try {
@@ -681,11 +775,15 @@ public final class GlassBar {
                     && w > rootW / 3);
             boolean chip = false;
             for (String word : chipWords) if (text.equals(word) || desc.equals(word)) chip = true;
+            // Dump16: real chips are material Chip views, desc
+            // "Search for Parks" etc, bounds height 144px.
+            if (v.getClass().getName().contains("Chip")
+                    && desc.startsWith("search for ")) chip = true;
             // Chip label TextView is only ~20dp tall; requiring 28dp
             // here meant Parks/Restaurants/Groceries never matched on
             // device (1.0.68 screenshot: chips solid, search glass).
             chip = chip && loc[1] < rootH / 3 && h >= dp(activity, 14)
-                    && h <= dp(activity, 56) && w <= rootW / 2;
+                    && h <= dp(activity, 64) && w <= rootW / 2;
             boolean location = (id.contains("mylocation") || id.contains("location_fab")
                     || id.equals("fab_icon")
                     || id.contains("compass") || desc.contains("re-center")
@@ -727,21 +825,41 @@ public final class GlassBar {
                 // 1.0.67 climbed to that container and painted a glass
                 // tray behind the still-opaque inner pill (device
                 // screenshots 2026-12-27) - exactly what Bos rejected.
+                // Dump16: search_omnibox_text_box inside inner frames
+                // inside androidx CardView [18,117,1062,315]. The
+                // CardView is the approved 1.0.68 pill surface; 1.0.70
+                // stopped at an inner frame and the pill vanished.
+                // Climb to the CardView itself, height up to 84dp.
                 View cur = v;
                 target = null;
-                for (int i = 0; i < 5; i++) {
-                    boolean surface = cur.getBackground() != null
-                            || cur.getClass().getName().contains("MaterialCardView");
-                    if (surface && cur.getWidth() > rootW / 2
+                for (int i = 0; i < 6; i++) {
+                    if (cur.getClass().getName().contains("CardView")
+                            && cur.getWidth() > rootW / 2
                             && cur.getHeight() >= dp(activity, 36)
-                            && cur.getHeight() <= dp(activity, 62)) {
+                            && cur.getHeight() <= dp(activity, 84)) {
                         target = cur;
                         break;
                     }
                     if (!(cur.getParent() instanceof View)) break;
                     View parent = (View) cur.getParent();
-                    if (parent.getHeight() > dp(activity, 62)) break;
+                    if (parent.getHeight() > dp(activity, 84)) break;
                     cur = parent;
+                }
+                if (target == null) {
+                    cur = v;
+                    for (int i = 0; i < 5; i++) {
+                        if (cur.getBackground() != null
+                                && cur.getWidth() > rootW / 2
+                                && cur.getHeight() >= dp(activity, 36)
+                                && cur.getHeight() <= dp(activity, 62)) {
+                            target = cur;
+                            break;
+                        }
+                        if (!(cur.getParent() instanceof View)) break;
+                        View parent = (View) cur.getParent();
+                        if (parent.getHeight() > dp(activity, 62)) break;
+                        cur = parent;
+                    }
                 }
                 if (target == null) continue;
             } else if (chip) {
@@ -751,7 +869,7 @@ public final class GlassBar {
                 for (int i = 0; i < 5; i++) {
                     boolean surface = true;
                     if (surface && cur.getHeight() >= dp(activity, 32)
-                            && cur.getHeight() <= dp(activity, 56)
+                            && cur.getHeight() <= dp(activity, 64)
                             && cur.getWidth() <= w + dp(activity, 96)
                             && cur.getWidth() <= rootW / 2) {
                         target = cur;
@@ -760,7 +878,7 @@ public final class GlassBar {
                     if (!(cur.getParent() instanceof View)) break;
                     View parent = (View) cur.getParent();
                     if (parent.getWidth() > w + dp(activity, 96)
-                            || parent.getHeight() > dp(activity, 56)) break;
+                            || parent.getHeight() > dp(activity, 64)) break;
                     cur = parent;
                 }
                 if (target == null) continue;

@@ -224,3 +224,9 @@ adaptive layers to shrink, no monochrome. Day untouched. Glass
 controls fix from v2.10.71 included. Not device-tested; if the square
 still shows after re-patch, it is launcher icon cache (clear launcher
 data / re-add icon).
+
+## BOS v2.10.75 — Maps search/chips dump16 fix, night icon resourceFile (2026-12-27)
+- Dump16 proof: search inner GradientDrawable ours=true but invisible (transparent backgroundTintList tinted own gradient); chips stock RippleDrawable ours=false (background replacement undone by rebind); CardView [18,117,1062,315] is search surface; chips material Chip desc Search for Parks/Restaurants/Groceries; GmmComposeView full-screen, no directions/layers View (Compose limit), anchor/fab_icon tutorial placeholders.
+- Fix: tint reset null before own background; search CardView cardBackgroundColor translucent (1.0.68 approved), inner cleared; chips chipBackgroundColor translucent re-checked every pass; chip detection desc search for + height 64dp.
+- Night icon: resourceFile for all night resources (Brave/YouTube-proven); plain decoded-tree File writes were not compiled in, square on black plate 1.0.64-1.0.70. Foreground bos_maps_pin_night no inset, legacy baked gradient+pin, background gradient, stock bg night override. Day untouched.
+- No new hosts/permissions/trackers. Not device-tested.

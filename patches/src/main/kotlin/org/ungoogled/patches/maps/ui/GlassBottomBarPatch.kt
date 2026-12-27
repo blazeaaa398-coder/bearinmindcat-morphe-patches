@@ -4,6 +4,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
@@ -201,9 +202,11 @@ private fun bosNightLegacy(pin: Png, canvas: Int): Png {
  * BOS day/night launcher icon: original pin at original size, white by
  * day, Brave/Phone dark gradient by night filling the whole icon to
  * the mask edges and through the pin centre. Day resources untouched.
- * New resources are written into the decoded res tree (this fork's
- * patcher has no resourceFile helper; decoded-tree writes compiled in
- * for every previous BOS icon build),
+ * New resources go through resourceFile (Brave/YouTube-proven on
+ * Bos's ColorOS): plain File writes into the decoded res tree are
+ * NOT compiled into the APK, which is why the night icon stayed a
+ * stock square on a black plate through 1.0.64-1.0.70 while Brave
+ * and YouTube, using resourceFile, filled the mask.
  * night qualifier before density/version (mipmap-night-anydpi-v26),
  * foreground layer copied verbatim (insets included), no monochrome
  * layer at night, no legacy PNG shadowing the adaptive icon.
@@ -243,7 +246,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 "    <gradient android:type=\"linear\" android:angle=\"270\" " +
                 "android:startColor=\"#ff383838\" android:centerColor=\"#ff262626\" " +
                 "android:centerY=\"0.5\" android:endColor=\"#ff141414\" />\n</shape>\n"
-            java.io.File(res, "drawable-night/bos_icon_background_night.xml").apply {
+            resourceFile("res/drawable-night/bos_icon_background_night.xml").apply {
                 parentFile.mkdirs()
                 writeText(gradientXml)
             }
@@ -282,18 +285,22 @@ val mapsdayNightIconPatch = resourcePatch(
                         if (best != null) {
                             for ((density, size) in densities) {
                                 val pin = bosNightForeground(best, size)
-                                java.io.File(
-                                    res, "$fgType-night-$density/$fgName.png",
+                                resourceFile(
+                                    "res/drawable-night-$density/bos_maps_pin_night.png",
+                                ).apply {
+                                    parentFile.mkdirs()
+                                    writeBytes(pin.encodeRgba())
+                                }
+                                resourceFile(
+                                    "res/$fgType-night-$density/$fgName.png",
                                 ).apply {
                                     parentFile.mkdirs()
                                     writeBytes(pin.encodeRgba())
                                 }
                                 // Night legacy icon, baked gradient+pin
-                                // to every edge (YouTube-proven): this
-                                // is the resource ColorOS actually
-                                // renders for Maps at night.
-                                java.io.File(
-                                    res, "$type-night-$density/$name.png",
+                                // to every edge (YouTube-proven).
+                                resourceFile(
+                                    "res/$type-night-$density/$name.png",
                                 ).apply {
                                     parentFile.mkdirs()
                                     writeBytes(bosNightLegacy(pin, size).encodeRgba())
@@ -307,7 +314,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 val nightIcon = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                     "<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n" +
                     "    <background android:drawable=\"@drawable/bos_icon_background_night\" />\n" +
-                    "    " + foreground + "\n" +
+                    "    <foreground android:drawable=\"@drawable/bos_maps_pin_night\" />\n" +
                     "</adaptive-icon>\n"
                 val nightDirs = linkedSetOf("$type-night-anydpi")
                 for ((dir, _) in sources) {
@@ -318,7 +325,7 @@ val mapsdayNightIconPatch = resourcePatch(
                     nightDirs.add(parts.joinToString("-"))
                 }
                 for (nightDir in nightDirs) {
-                    java.io.File(res, "$nightDir/$name.xml").apply {
+                    resourceFile("res/$nightDir/$name.xml").apply {
                         parentFile.mkdirs()
                         writeText(nightIcon)
                     }
@@ -331,9 +338,8 @@ val mapsdayNightIconPatch = resourcePatch(
                     "<background\\b[^>]*android:drawable=\"@(mipmap|drawable)/([^\"]+)\"",
                 ).find(text)
                 if (bgRef != null) {
-                    java.io.File(
-                        res,
-                        "${bgRef.groupValues[1]}-night/${bgRef.groupValues[2]}.xml",
+                    resourceFile(
+                        "res/${bgRef.groupValues[1]}-night/${bgRef.groupValues[2]}.xml",
                     ).apply {
                         parentFile.mkdirs()
                         writeText(gradientXml)
@@ -342,7 +348,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 done++
             }
             if (done == 0) {
-                java.io.File(res, "drawable-night/bos_icon_background_night.xml").delete()
+                resourceFile("res/drawable-night/bos_icon_background_night.xml").delete()
             }
         }
     }
