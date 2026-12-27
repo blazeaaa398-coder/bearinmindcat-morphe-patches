@@ -1,7 +1,7 @@
 {
   "created_at": "2026-12-27T14:30:00",
-  "description": "BOS fork v2.10.67 - Maps night launcher icon now on the same Phone-style dark gradient as Brave (top #383838, centre #262626, bottom #141414, convex look) instead of flat black; original pin, size and colours untouched, white pin centre shows the gradient, day icon untouched. Maps bar/capsule untouched, WhatsApp button opt-in. Code re-audited, trackers removed, no data collected. Not device-tested.",
-  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.67/patches-2.10.67.mpp",
+  "description": "BOS fork v2.10.68 - Maps night launcher icon on the Brave/Phone dark gradient (#383838/#262626/#141414), original pin untouched, day icon untouched. Maps search bar, suggestion chips, layers/compass and directions button get a translucent glass background a little denser than the bottom capsule (alpha ~228 vs ~205) for readability; background only, text/icons/clicks untouched, strict bounds guards, graceful no-op on Compose surfaces. Maps bar/capsule untouched, WhatsApp button opt-in. Code re-audited, trackers removed, no data collected. Not device-tested.",
+  "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.68/patches-2.10.68.mpp",
   "signature_download_url": "",
-  "version": "2.10.67"
+  "version": "2.10.68"
 }

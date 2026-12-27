@@ -218,6 +218,7 @@ public final class GlassBar {
 
         List<View> all = new ArrayList<>();
         collect(decor, all, 0);
+        styleGlassControls(activity, all);
 
         StringBuilder dump = new StringBuilder();
         dump.append("glass-bar-dump v1 activity=").append(activity.getClass().getName())
@@ -415,6 +416,78 @@ public final class GlassBar {
             if (label != null) found.add(label);
         }
         return found;
+    }
+
+
+    /**
+     * BOS glass controls: search bar, suggestion chips, layers/compass
+     * buttons and the directions FAB get a translucent background a
+     * little denser than the bottom capsule (alpha ~228 vs capsule
+     * ~205) so text stays readable over the map. Background only:
+     * text, icons, layout and clicks are Maps' own and untouched.
+     * Strict bounds guards; anything unexpected is a graceful no-op.
+     * Compose surfaces without a real View simply do not match.
+     */
+    private static void styleGlassControls(Activity activity, List<View> all) {
+        int rootW = activity.getWindow().getDecorView().getWidth();
+        int rootH = activity.getWindow().getDecorView().getHeight();
+        boolean night = isNight(activity);
+        String[] chipWords = {"restaurants", "coffee", "groceries", "gas", "hotels",
+                "ресторани", "кава", "продукти", "рестораны", "кофе", "продукты"};
+        for (View v : all) {
+            if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0) continue;
+            if (OUR_BG.containsKey(v) && v.getBackground() == OUR_BG.get(v)) continue;
+            String id = idName(v).toLowerCase(Locale.ROOT);
+            String desc = v.getContentDescription() == null ? ""
+                    : v.getContentDescription().toString().toLowerCase(Locale.ROOT);
+            String text = v instanceof TextView && ((TextView) v).getText() != null
+                    ? ((TextView) v).getText().toString().toLowerCase(Locale.ROOT) : "";
+            int[] loc = new int[2];
+            v.getLocationOnScreen(loc);
+            int w = v.getWidth(), h = v.getHeight();
+            boolean search = (id.contains("search") || desc.contains("search here"))
+                    && loc[1] < rootH / 3 && h >= dp(activity, 40) && h <= dp(activity, 76)
+                    && w > rootW / 2;
+            boolean chip = false;
+            for (String word : chipWords) if (text.equals(word)) chip = true;
+            chip = chip && loc[1] < rootH / 3 && h >= dp(activity, 28)
+                    && h <= dp(activity, 56) && w <= rootW / 2;
+            boolean side = (id.contains("layers") || id.contains("compass")
+                    || desc.contains("layers") || desc.contains("compass"))
+                    && loc[0] > rootW * 0.7f && w >= dp(activity, 36)
+                    && w <= dp(activity, 72) && h >= dp(activity, 36) && h <= dp(activity, 72);
+            boolean directions = (id.contains("directions") || id.contains("route_fab")
+                    || desc.contains("directions"))
+                    && loc[1] > rootH / 2 && w >= dp(activity, 44) && w <= dp(activity, 88)
+                    && h >= dp(activity, 44) && h <= dp(activity, 88);
+            if (!search && !chip && !side && !directions) continue;
+            // Style the clickable container if this is just its label.
+            View target = v;
+            if (!v.isClickable() && v.getParent() instanceof View) {
+                View parent = (View) v.getParent();
+                if (parent.getHeight() <= dp(activity, 80)
+                        && parent.getWidth() <= rootW
+                        && parent.getBackground() != null) target = parent;
+            }
+            if (OUR_BG.containsKey(target)
+                    && target.getBackground() == OUR_BG.get(target)) continue;
+            GradientDrawable bg = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    directions ? new int[]{Color.argb(230, 24, 128, 92),
+                            Color.argb(224, 16, 108, 78)}
+                    : night ? new int[]{Color.argb(230, 58, 60, 72),
+                            Color.argb(222, 46, 48, 60)}
+                    : new int[]{Color.argb(230, 238, 242, 248),
+                            Color.argb(222, 222, 230, 240)});
+            bg.setShape(GradientDrawable.RECTANGLE);
+            float r = target.getHeight() / 2f;
+            bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
+            bg.setStroke(Math.max(1, dp(activity, 1)),
+                    night ? Color.argb(80, 255, 255, 255)
+                            : Color.argb(130, 80, 95, 120));
+            target.setBackground(bg);
+            OUR_BG.put(target, bg);
+        }
     }
 
     /** Capsule fill: light, dark, or near-black when the theme ground is black. */

@@ -122,7 +122,14 @@ code, so the gradient shows through them by height. Day icon, Maps
 bar/capsule and WhatsApp opt-in untouched. No new hosts, permissions,
 trackers or data collection. Not device-tested; ColorOS launcher
 night-icon pickup can only be checked on the device.
-Glass search/chips/layers/compass/directions buttons assessed and
-NOT changed: they are Maps Compose surfaces without stable view ids
-in the extension; blanket alpha would fade text/icons and risk
-readability/clicks, unverifiable without a device dump.
+## v2.10.68 (2026-12-27) — Maps glass controls, denser than the bar
+Bos: top/side buttons transparent but a little denser than the
+bottom bar so they stay readable. GlassBar.styleGlassControls:
+search bar, Restaurants/Coffee/Groceries chips, layers/compass and
+directions FAB matched by id/text/description with strict size and
+position guards; background replaced with a translucent gradient at
+alpha 230/222 (capsule is 205/195), directions keeps green tint.
+Background only - text, icons, layout and clicks untouched; no view
+alpha. Compose surfaces without a real View do not match (graceful
+no-op), so device test decides how much of it lands. Idempotent via
+OUR_BG. No network/permissions/trackers. Not device-tested.
