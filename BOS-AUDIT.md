@@ -10,7 +10,7 @@ MaterialButton/tint clearing, same-size parent backing cleared,
 right-edge geometry fallback for layers/location/directions, alpha
 just denser than bottom capsule, directions teal toned. Search and
 bottom capsule untouched. Night icon: adaptive mipmap-night-anydpi-v26
-via resourceFile, gradient background, stock pin foreground verbatim
+in decoded res tree, gradient background, stock pin foreground verbatim
 original scale white-to-transparent, no monochrome, no legacy/bitmap
 PNG (padded square + shrunken pin in 1.0.64-1.0.68). No new hosts,
 permissions, trackers or data collection. Not device-tested.

@@ -4,7 +4,6 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
-import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
@@ -174,8 +173,9 @@ private fun bosNightForeground(src: Png, canvas: Int): Png {
  * BOS day/night launcher icon: original pin at original size, white by
  * day, Brave/Phone dark gradient by night filling the whole icon to
  * the mask edges and through the pin centre. Day resources untouched.
- * All new resources go through resourceFile (Brave-proven registration;
- * plain File writes under res/ are not guaranteed to be compiled in),
+ * New resources are written into the decoded res tree (this fork's
+ * patcher has no resourceFile helper; decoded-tree writes compiled in
+ * for every previous BOS icon build),
  * night qualifier before density/version (mipmap-night-anydpi-v26),
  * foreground layer copied verbatim (insets included), no monochrome
  * layer at night, no legacy PNG shadowing the adaptive icon.
@@ -215,7 +215,7 @@ val mapsdayNightIconPatch = resourcePatch(
                 "    <gradient android:type=\"linear\" android:angle=\"270\" " +
                 "android:startColor=\"#ff383838\" android:centerColor=\"#ff262626\" " +
                 "android:centerY=\"0.5\" android:endColor=\"#ff141414\" />\n</shape>\n"
-            resourceFile("res/drawable-night/bos_icon_background_night.xml").apply {
+            java.io.File(res, "drawable-night/bos_icon_background_night.xml").apply {
                 parentFile.mkdirs()
                 writeText(gradientXml)
             }
@@ -254,8 +254,8 @@ val mapsdayNightIconPatch = resourcePatch(
                         if (best != null) {
                             for ((density, size) in densities) {
                                 val pin = bosNightForeground(best, size)
-                                resourceFile(
-                                    "res/$fgType-night-$density/$fgName.png",
+                                java.io.File(
+                                    res, "$fgType-night-$density/$fgName.png",
                                 ).apply {
                                     parentFile.mkdirs()
                                     writeBytes(pin.encodeRgba())
@@ -277,7 +277,7 @@ val mapsdayNightIconPatch = resourcePatch(
                     val parts = dir.name.split("-").toMutableList()
                     parts.add(1, "night")
                     val nightDir = parts.joinToString("-")
-                    resourceFile("res/$nightDir/$name.xml").apply {
+                    java.io.File(res, "$nightDir/$name.xml").apply {
                         parentFile.mkdirs()
                         writeText(nightIcon)
                     }
