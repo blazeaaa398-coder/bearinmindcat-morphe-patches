@@ -1,7 +1,7 @@
 {
- "created_at": "2026-12-27T21:45:00",
- "description": "BOS fork v2.10.84 - Maps final glass rollback: only search + bottom capsule transparent, rest stock. Diagnostic dump code and patches removed from Maps and Gmail glass bars per Bos. Trackers removed, no data collected. Not device-tested.",
- "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.10.84/patches-2.10.84.mpp",
+ "created_at": "2026-12-28T22:12:57",
+ "description": "BOS fork v2.11.85 - upstream bearinmindcat v2.11.0 merged (Gmail tracking-pixel blocker, Maps fixes). BOS defaults preserved: Maps search+bottom transparent only, WhatsApp/Drive with Waze/You tab/Media swipe off by default, dump code removed. Trackers removed, no data collected. Not device-tested.",
+ "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.11.85/patches-2.11.85.mpp",
  "signature_download_url": "",
- "version": "2.10.84"
+ "version": "2.11.85"
 }
