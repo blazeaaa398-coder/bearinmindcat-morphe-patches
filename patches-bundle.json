@@ -1,7 +1,7 @@
 {
- "created_at": "2026-12-31T10:52:03",
- "description": "BOS fork v2.11.87 - upstream bearinmindcat v2.11.1 merged (Gmail Hide sender pictures now composes with Extra compact list square sender pictures, issue #295), TikTok patches stripped (new app held out of BOS bundle, HushFeed covers TikTok). BOS defaults preserved: Maps search+bottom transparent only, WhatsApp/Drive with Waze/You tab/Media swipe off, dump code removed. Trackers removed, no data collected. Not device-tested.",
- "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.11.87/patches-2.11.87.mpp",
+ "created_at": "2027-01-02T10:52:14",
+ "description": "BOS fork v2.12.88 - upstream bearinmindcat v2.12.0 merged (Gmail 2026.12.07 support + light-mode label drawer, Maps multi-sender Waze alerts with anti-spoof check, Waze Hide share button OFF + reduced-speed-ahead distance fix, OnePlus launcher Change package name OFF x2), TikTok patches stripped. BOS defaults preserved: Maps search+bottom transparent only, WhatsApp/Drive with Waze/You tab/Media swipe/Open to All inboxes off, Gmail stock icon/no badge, dump code removed. Trackers removed, no data collected. Not device-tested.",
+ "download_url": "https://github.com/blazeaaa398-coder/bearinmindcat-morphe-patches/releases/download/v2.12.88/patches-2.12.88.mpp",
  "signature_download_url": "",
- "version": "2.11.87"
+ "version": "2.12.88"
 }
